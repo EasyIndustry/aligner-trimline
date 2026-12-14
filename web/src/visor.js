@@ -11,7 +11,7 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-export const COLORES = { v: 0x1f6fd0, l: 0xd9741a, e: 0x1e9a4a, inversa: 0x666666, seleccion: 0xffd400, curva: 0xff3b4e, manija: 0x7df9ff, referencia: 0x2fe39a };
+export const COLORES = { v: 0x1f6fd0, l: 0xd9741a, e: 0x1e9a4a, inversa: 0x666666, seleccion: 0xffd400, curva: 0xff3b4e, manija: 0x7df9ff, referencia: 0x2fe39a, automatica: 0xa45cff };
 const RADIO_PX = 6;
 
 /** El matcap del modelo: un yeso gris claro, con el brillo arriba a la izquierda y bordes más oscuros. */
@@ -268,7 +268,7 @@ export async function crearVisor(contenedor) {
   const mundo = new THREE.Vector3();
   let resaltado = /** @type {string | null} */ (null);
   motor.onFrame(() => {
-    for (const m of [...puntos.children, ...previa.children]) {
+    for (const m of [...puntos.children, ...previa.children, ...auto.children]) {
       if (!m.userData.radio) continue;                        // las líneas del margen no se escalan
       m.getWorldPosition(mundo);
       const grande = m.userData.id && m.userData.id === resaltado ? 1.45 : 1;
@@ -385,6 +385,60 @@ export async function crearVisor(contenedor) {
     }
   }
 
+  // ---------- curva automática (vista previa del motor de curvas: solo se mira) ----------
+  const auto = new THREE.Group();
+  raiz.add(auto);
+  const matAuto = new LineMaterial({ color: COLORES.automatica, linewidth: 2.5 });
+  const matAutoOculta = new LineMaterial({ color: COLORES.automatica, linewidth: 1.3, depthTest: false, depthWrite: false,
+    transparent: true, opacity: 0.5, dashed: true, dashSize: 0.8, gapSize: 0.6 });
+  const matAutoCl = new LineMaterial({ color: COLORES.automatica, linewidth: 1, transparent: true, opacity: 0.55, dashed: true, dashSize: 0.4, gapSize: 0.4 });
+  const matHaz = new THREE.LineBasicMaterial({ color: COLORES.automatica, transparent: true, opacity: 0.5 });
+  const matMarca = new THREE.MeshBasicMaterial({ color: COLORES.automatica, depthTest: false });
+  /**
+   * Dibuja la curva automática o la saca (null). `datos`: { contacto, cl, vectores } aplanados [x, y, z, …] en
+   * coordenadas del archivo y marcas [[x, y, z, ángulo]]. Con `haz`, el eje de la herramienta cada pocos puntos
+   * (4 mm desde afuera hasta la línea); con `cl`, la línea de los puntos CL (donde corta, un poco más allá).
+   */
+  function automatica(datos, { haz = false, cl = false } = {}) {
+    for (const o of [...auto.children]) {
+      if (!(o instanceof THREE.Mesh)) o.geometry.dispose();       // las esferas comparten la geometría
+      auto.remove(o);
+    }
+    if (!datos || datos.contacto.length < 6) return;
+    const cerrada = (p) => [...p, p[0], p[1], p[2]];
+    const agregar = (o, orden) => {
+      o.userData = { ...o.userData, noEdge: true, noAO: true };
+      o.frustumCulled = false;
+      o.renderOrder = orden;
+      auto.add(o);
+    };
+    const geo = new LineGeometry().setPositions(cerrada(datos.contacto));
+    const oculta = new Line2(geo, matAutoOculta);
+    oculta.computeLineDistances();
+    agregar(oculta, 8);
+    agregar(new Line2(geo.clone(), matAuto), 9);
+    if (cl && datos.cl.length >= 6) {
+      const l = new Line2(new LineGeometry().setPositions(cerrada(datos.cl)), matAutoCl);
+      l.computeLineDistances();
+      agregar(l, 7);
+    }
+    if (haz) {
+      const s = datos.contacto, v = datos.vectores, seg = [];
+      for (let i = 0; i + 2 < s.length; i += 3 * 5) {
+        seg.push(s[i] - 4 * v[i], s[i + 1] - 4 * v[i + 1], s[i + 2] - 4 * v[i + 2], s[i], s[i + 1], s[i + 2]);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
+      agregar(new THREE.LineSegments(g, matHaz), 7);
+    }
+    for (const m of datos.marcas ?? []) {
+      const e = new THREE.Mesh(esfera, matMarca);
+      e.position.set(m[0], m[1], m[2]);
+      e.userData = { radio: RADIO_PX * 0.8 };
+      agregar(e, 10);
+    }
+  }
+
   // ---------- puntos propuestos y el margen que encontró (solo se miran, no se agarran) ----------
   const previa = new THREE.Group();
   raiz.add(previa);
@@ -427,5 +481,5 @@ export async function crearVisor(contenedor) {
     return motor.view.project([p.x, p.y, p.z]);
   }
 
-  return { segmentacion, propuesta, referencia, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
+  return { segmentacion, propuesta, referencia, automatica, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
 }

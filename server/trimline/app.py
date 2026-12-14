@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, actualizar, curva, dialogos, mallas, nombres, proponer, proyecto, snapshot
+from . import __version__, actualizar, automatica, curva, dialogos, mallas, nombres, proponer, proyecto, snapshot
 from .exportar import EXPORTADORES, ORDEN_MAXILARES, exportar
 
 WEB = Path(os.environ.get("TRIMLINE_WEB") or Path(__file__).resolve().parents[2] / "web")
@@ -89,6 +89,24 @@ def proponer_puntos(ident: str) -> dict:
     except KeyError as e:
         raise _error(e) from None
     except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+
+
+@app.get("/api/automatica/parametros")
+def parametros_automatica() -> dict:
+    """Los parámetros de la curva automática con sus valores por defecto (los nombres de la pantalla de ToothCAM)."""
+    return automatica.parametros_por_defecto()
+
+
+@app.post("/api/mallas/{ident}/automatica")
+def curva_automatica(ident: str, cuerpo: dict) -> dict:
+    """Vista previa de la curva automática del modelo: {parametros: {...}} → contacto, cl, vectores, marcas,
+    avisos. Necesita el set tipo 1 (-gum.stl y -tooth.ply) al lado del modelo; si no está, 422 con el motivo."""
+    try:
+        return automatica.curva(mallas.obtener(ident), cuerpo.get("parametros") or {})
+    except KeyError as e:
+        raise _error(e) from None
+    except (ValueError, TypeError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
 
 
@@ -163,7 +181,9 @@ def mallas_de_carpeta(cuerpo: dict) -> dict:
 @app.post("/api/mallas/olvidar")
 def olvidar_mallas(cuerpo: dict) -> dict:
     """Proyecto nuevo: libera las mallas del anterior (menos las de `conservar`)."""
-    return {"olvidadas": mallas.olvidar(cuerpo.get("conservar") or [])}
+    conservar = cuerpo.get("conservar") or []
+    automatica.olvidar([k for k in list(automatica._preparados) if k not in set(conservar)])
+    return {"olvidadas": mallas.olvidar(conservar)}
 
 
 @app.post("/api/referencia")

@@ -1,0 +1,2 @@
+Copia del motor de curvas (repo curvas-alineador, commit 4901928).
+No editar acá: se cambia en el repo del motor y se vuelve a copiar con tools/vendorizar.py.

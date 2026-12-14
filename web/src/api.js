@@ -85,3 +85,8 @@ export const abrirDe = (cuerpo) => enviar('/api/trabajo/abrir-de', cuerpo);
 export const abrirTrabajo = (archivo) => fetch('/api/trabajo/abrir', {
   method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archivo,
 }).then(json);
+
+/** Los parámetros de la curva automática con sus valores por defecto. */
+export const parametrosAutomatica = () => fetch('/api/automatica/parametros').then(json);
+/** Vista previa de la curva automática de una malla: { set, contacto, cl, vectores, marcas, avisos, parametros, segundos }. */
+export const automatica = (malla, parametros) => enviar(`/api/mallas/${malla}/automatica`, { parametros });

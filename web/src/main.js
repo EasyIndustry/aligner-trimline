@@ -265,11 +265,107 @@ function irA(num) {
   pintarPanel();
 }
 
+// ---------- curva automática: la vista previa del motor de curvas (solo se mira) ----------
+const auto = {
+  ver: false, haz: false, cl: false,
+  porDefecto: /** @type {Record<string, any>} */ ({}),
+  params: /** @type {Record<string, any>} */ ({}),
+  /** La malla que se mira. */
+  malla: /** @type {string | null} */ (null),
+  /** 'malla|parámetros' de lo último pedido: si no cambia, no se vuelve a pedir. */
+  clave: '',
+  datos: /** @type {any} */ (null),
+  /** El número del último pedido: las respuestas que llegan tarde se descartan. */
+  pedido: 0,
+  espera: /** @type {any} */ (0),
+};
+const camposAuto = /** @type {HTMLInputElement[]} */ ([...document.querySelectorAll('[data-param]')]);
+function estadoAuto(texto, error = false) {
+  const e = $('auto-estado');
+  e.textContent = texto; e.classList.toggle('error', error);
+}
+const dibujarAuto = () => visor.automatica(auto.ver ? auto.datos : null, { haz: auto.haz, cl: auto.cl });
+
+/** Pide la curva de `malla` con los parámetros del panel si cambió algo; los cambios de parámetro esperan un
+ * poco, para no pedir una por cada tecla. */
+function actualizarAuto(malla = auto.malla, inmediato = false) {
+  auto.malla = malla;
+  if (!auto.ver || !malla) {
+    clearTimeout(auto.espera);
+    auto.clave = ''; auto.datos = null; dibujarAuto();
+    estadoAuto(auto.ver ? 'Abrí un modelo para ver su curva automática.' : '');
+    return;
+  }
+  const malos = camposAuto.filter((c) => c.type !== 'checkbox' && !Number.isFinite(auto.params[c.dataset.param]));
+  if (malos.length) { estadoAuto('Falta un valor en los parámetros.', true); return; }
+  const clave = `${malla}|${JSON.stringify(auto.params)}`;
+  if (clave === auto.clave) return;                       // ya está dibujada o pedida
+  clearTimeout(auto.espera);
+  auto.clave = clave;
+  if (auto.datos && auto.datos.malla !== malla) { auto.datos = null; dibujarAuto(); }   // era de otro modelo
+  const params = { ...auto.params };
+  auto.espera = setTimeout(() => pedirAuto(malla, params), inmediato ? 0 : 300);
+}
+
+async function pedirAuto(malla, params) {
+  const n = ++auto.pedido;
+  const lento = setTimeout(() => { if (n === auto.pedido) estadoAuto('Preparando el modelo (la primera vez tarda unos segundos)…'); }, 500);
+  try {
+    const r = await api.automatica(malla, params);
+    if (n !== auto.pedido) return;                        // llegó tarde: ya se pidió otra
+    auto.datos = { ...r, malla };
+    dibujarAuto();
+    const { preparar, curva } = r.segundos;
+    const tiempo = preparar ? `preparado en ${preparar.toFixed(1)} s, curva en ${curva.toFixed(2)} s` : `curva en ${curva.toFixed(2)} s`;
+    estadoAuto([`${r.set}: ${tiempo}.`, ...r.avisos].join(' '), r.avisos.length > 0);
+  } catch (e) {
+    if (n !== auto.pedido) return;
+    auto.datos = null; dibujarAuto();                     // la clave queda: no se reintenta hasta que algo cambie
+    estadoAuto(e.message, true);
+  } finally {
+    clearTimeout(lento);
+  }
+}
+
+function ponerCamposAuto() {
+  for (const c of camposAuto) {
+    const v = auto.params[c.dataset.param];
+    if (c.type === 'checkbox') c.checked = !!v; else c.value = String(v);
+  }
+}
+for (const c of camposAuto) {
+  c.addEventListener('input', () => {
+    const k = /** @type {string} */ (c.dataset.param);
+    auto.params[k] = c.type === 'checkbox' ? c.checked : c.value === '' ? NaN : Number(c.value);
+    if (k === 'smooth_times' && Number.isFinite(auto.params[k])) auto.params[k] = Math.round(auto.params[k]);
+    actualizarAuto();
+  });
+}
+$('auto-restablecer').addEventListener('click', () => { auto.params = { ...auto.porDefecto }; ponerCamposAuto(); actualizarAuto(auto.malla, true); });
+for (const [id, k] of /** @type {const} */ ([['auto-ver', 'ver'], ['auto-haz', 'haz'], ['auto-cl', 'cl']])) {
+  const casilla = /** @type {HTMLInputElement} */ ($(id));
+  try { casilla.checked = localStorage.getItem(`trimline.auto.${k}`) === '1'; } catch { /* sin almacenamiento */ }
+  auto[k] = casilla.checked;
+  casilla.addEventListener('change', () => {
+    auto[k] = casilla.checked;
+    try { localStorage.setItem(`trimline.auto.${k}`, casilla.checked ? '1' : '0'); } catch { /* sin almacenamiento */ }
+    if (k === 'ver') { auto.clave = ''; actualizarAuto(auto.malla, true); } else dibujarAuto();
+  });
+}
+api.parametrosAutomatica().then((p) => {
+  auto.porDefecto = Object.fromEntries(camposAuto.map((c) => [c.dataset.param, p[/** @type {string} */ (c.dataset.param)]]));
+  auto.params = { ...auto.porDefecto };
+  ponerCamposAuto();
+  actualizarAuto(auto.malla, true);
+}).catch(() => estadoAuto('Este servidor no tiene la curva automática.', true));
+
 function mostrar() {
   const mov = estado.maxilar ? numsLinea(estado.maxilar).find((m) => m.num === estado.num) : null;
   visor.mostrar(mov?.malla ?? null);
   visor.dibujar(mov ? curvas[estado.maxilar][estado.num] ?? null : null, estado.seleccion, estado.elegidos);
   visor.referencia(mov ? referencias[`${estado.maxilar}|${estado.num}`] ?? null : null);
+  auto.malla = mov?.malla ?? null;
+  if (auto.porDefecto.tool_radius !== undefined) actualizarAuto(auto.malla, true);   // si ya se sabe qué parámetros hay
   const prop = mov ? propuestas[mov.malla] : null;
   visor.propuesta(prop?.propuesta ?? null, prop?.margen ?? null);
   pintarHud();
@@ -1158,6 +1254,7 @@ async function respaldar() {
 const asistente = /** @type {HTMLDialogElement} */ ($('asistente'));
 /** Lo que se leyó de las carpetas: resumen de la malla + { maxilar, mov, usar }. */
 let propuestos = /** @type {any[]} */ ([]);
+const PARTE_DEL_SET = /-(gum|tooth|att)\.(stl|ply)$/i;
 let carpetasElegidas = /** @type {string[]} */ ([]);
 /** Mientras se lee una carpeta: cuántos hay, cuántos van y cuál se está leyendo. */
 let leyendo = /** @type {{ total: number, hechos: number, nombre: string } | null} */ (null);
@@ -1189,11 +1286,14 @@ async function elegirCarpetaAsistente() {
     const lista = await api.modelosDeCarpeta(carpeta);
     if (!carpetasElegidas.includes(carpeta)) carpetasElegidas.push(carpeta);
     // un servidor de antes no sabe listar: ya leyó toda la carpeta
-    const nombres = Array.isArray(lista.nombres) ? lista.nombres : (lista.mallas ?? []).map((m) => m.nombre);
+    const todos = Array.isArray(lista.nombres) ? lista.nombres : (lista.mallas ?? []).map((m) => m.nombre);
+    // la encía y los dientes por separado (-gum, -tooth, -att) son para la curva automática, no modelos
+    const nombres = todos.filter((n) => !PARTE_DEL_SET.test(n));
     const leer = Array.isArray(lista.nombres) ? (nombre) => api.mallasDeCarpeta(carpeta, [nombre])
       : (nombre) => ({ mallas: lista.mallas.filter((m) => m.nombre === nombre), errores: [] });
     await leerModelos(nombres, nombres, leer, vez);
     if (!nombres.length) notaAsistente(`No hay modelos (.stl, .ply, .obj) en ${carpeta}.`, true);
+    else if (nombres.length < todos.length && !$('asistente-nota').classList.contains('error')) notaAsistente(`No se listan ${todos.length - nombres.length} archivos de encía y dientes por separado (-gum, -tooth, -att): los usa la curva automática.`);
   } catch (e) { notaAsistente(e.message, true); leyendo = null; pintarAsistente(); }
 }
 

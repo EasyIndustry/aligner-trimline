@@ -57,6 +57,14 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
    leen de ahí o, si no están, de la carpeta del `.trimline`; si falta alguno, Modelos → "Buscar
    en otra carpeta…". Los `.trimline` de antes (con las mallas adentro) también se abren.
 
+**Curva automática (pestaña Auto).** Si en la carpeta del modelo están la encía y los dientes por
+separado, como los deja el export para ToothCAM (`<modelo>-gum.stl`, `<modelo>-tooth.ply` y, si hay,
+`<modelo>-att.stl`), se puede ver en violeta la curva que calcula el motor de curvas con los
+parámetros de ToothCAM (tool radius, brace thk, cut depth, smooth times, sentido), además del eje
+de la herramienta y las marcas. La primera vez que se mira un modelo tarda unos segundos en
+prepararlo; después cada cambio de parámetro sale en menos de un segundo. Es una vista previa: no
+toca los puntos ni lo que se exporta. Al crear el proyecto esos archivos no se listan como modelos.
+
 Ctrl+Z deshace y Ctrl+Y (o Ctrl+Shift+Z) rehace; Ctrl+S guarda.
 
 Mouse: clic izquierdo marca y mueve; clic derecho orbita; shift + clic derecho desplaza; la
@@ -83,6 +91,9 @@ Se trabaja de a un maxilar por vez, y antes de empezar se elige qué movimientos
   curva: la genera (`curva.py`), resuelve los keyframes (`proyecto.py`) y la exporta
   (`exportar/`). La malla se suelda una vez y el navegador recibe los mismos vértices e
   índices; durante la edición solo viaja la curva.
+- **Curva automática** (`server/trimline/automatica.py`, `/api/mallas/{id}/automatica`): usa el
+  motor de curvas, que vive en su propio repo y se copia en `server/trimline/curvas/` (no se edita
+  acá: `ORIGEN.txt` dice de qué commit viene). Guarda preparados los últimos 3 modelos.
 - **Interfaz** (`web/`): three.js sin build. Hace lo liviano: el rayo del mouse, el arrastre y
   el dibujo. La línea de tiempo y los deslizadores (`src/hud.js`) están dibujados en el visor,
   fijos a la pantalla.

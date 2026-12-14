@@ -95,6 +95,7 @@
         <button type="button" role="tab" data-paso="trabajo">Trabajo</button>
         <button type="button" role="tab" data-paso="modelos">Modelos</button>
         <button type="button" role="tab" data-paso="puntos">Puntos</button>
+        <button type="button" role="tab" data-paso="automatica" title="Curva automática (vista previa)">Auto</button>
         <button type="button" role="tab" data-paso="exportar">Exportar</button>
         <button type="button" role="tab" data-paso="programa">Ayuda</button>
       </nav>
@@ -168,6 +169,26 @@
         </div>
         <p class="nota" id="info-propuesta"></p>
         <p class="nota">Shift + clic suma o saca un punto de la selección; shift + arrastrar en un lugar vacío elige todos los del rectángulo. Sin offset o sin festoneado, el diente no se mueve con ese deslizador y la curva va recta.</p>
+      </section>
+
+      <section data-paso="automatica" data-titulo="Curva automática">
+        <h2>Curva automática</h2>
+        <p class="nota">La línea de corte que calcula el motor de curvas (como ToothCAM) para el modelo que se mira, en violeta. Usa la encía y los dientes por separado, que tienen que estar en la misma carpeta que el modelo: <code>&lt;modelo&gt;-gum.stl</code> y <code>&lt;modelo&gt;-tooth.ply</code>. Solo se mira: no cambia los puntos ni lo que se exporta.</p>
+        <div class="fila casillas"><label><input id="auto-ver" type="checkbox" /> Mostrar la curva automática</label></div>
+        <h2>Parámetros</h2>
+        <label class="fila">Tool radius (mm) <input data-param="tool_radius" type="number" min="0.1" max="2" step="0.1" /></label>
+        <label class="fila">Brace thk (mm) <input data-param="brace_thk" type="number" min="0.1" max="2" step="0.1" /></label>
+        <label class="fila">Cut depth (mm) <input data-param="cut_depth" type="number" min="0" max="3" step="0.1" /></label>
+        <label class="fila">Smooth times <input data-param="smooth_times" type="number" min="0" max="500" step="10" /></label>
+        <div class="fila casillas"><label><input data-param="path_ccw" type="checkbox" /> Path CCW (sentido antihorario)</label></div>
+        <div class="botones cols-2"><button id="auto-restablecer" type="button">Valores por defecto</button></div>
+        <h2>Ver también</h2>
+        <div class="fila casillas">
+          <label><input id="auto-haz" type="checkbox" /> Eje de la herramienta</label>
+          <label><input id="auto-cl" type="checkbox" /> Puntos CL</label>
+        </div>
+        <p class="nota" id="auto-estado"></p>
+        <p class="nota">Provisoria: en los casos probados queda a 0,1–0,2 mm de la curva de ToothCAM, pero detrás del último molar todavía puede apartarse varios milímetros y no esquiva colisiones. La primera vez que se mira un modelo tarda unos segundos en prepararlo; después cada cambio sale en menos de un segundo.</p>
       </section>
 
       <section data-paso="exportar" data-titulo="Exportar">
