@@ -265,37 +265,37 @@ def test_curva_adicional_sale_aparte(domo_stl, tmp_path):
 
 def test_exportar_relee_una_malla_soltada(domo_stl, tmp_path):
     """Otra pestaña abrió otro proyecto (soltó las mallas) o el servidor se reinició: se relee del disco."""
-    (tmp_path / "BN597 Caso Prueba 2.0 BIS Sup 01 CNC3.stl").write_bytes(domo_stl)
+    (tmp_path / "XX001 Caso Prueba 2.0 BIS Sup 01 CNC3.stl").write_bytes(domo_stl)
     r = cliente.post("/api/mallas/carpeta", json={"carpeta": str(tmp_path)}).json()
     m = r["mallas"][0]
     assert cliente.post("/api/mallas/olvidar", json={"conservar": []}).status_code == 200
     from trimline import mallas
     mallas._RUTAS.clear()                       # como un servidor recién arrancado: solo sabe la página
     maxilar = {"movimientos": [{"num": "01", "malla": m["id"], "ruta": m["ruta"]}], "controladores": anillo(num="01")}
-    r = cliente.post("/api/exportar", json={"id": "BN597", "maxilares": {"sup": maxilar}})
+    r = cliente.post("/api/exportar", json={"id": "XX001", "maxilares": {"sup": maxilar}})
     assert r.status_code == 200, r.text
     # sin la ruta y sin haberla visto antes, no hay de dónde releerla
     mallas.olvidar()
     mallas._RUTAS.clear()
     maxilar["movimientos"][0].pop("ruta")
-    assert cliente.post("/api/exportar", json={"id": "BN597", "maxilares": {"sup": maxilar}}).status_code == 404
+    assert cliente.post("/api/exportar", json={"id": "XX001", "maxilares": {"sup": maxilar}}).status_code == 404
 
 
 def test_exportar_si_falla_deja_la_carpeta_como_estaba(domo_stl, tmp_path, monkeypatch):
-    m = cliente.post("/api/mallas", params={"nombre": "BN597 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
-    pedido = {"id": "BN597", "maxilares": {"sup": {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}},
+    m = cliente.post("/api/mallas", params={"nombre": "XX001 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    pedido = {"id": "XX001", "maxilares": {"sup": {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}},
               "carpeta": str(tmp_path), "mover": True}
-    (tmp_path / "BN597.pts").write_text("viejo")
-    (tmp_path / "BN597.json").write_text("de otro programa")
+    (tmp_path / "XX001.pts").write_text("viejo")
+    (tmp_path / "XX001.json").write_text("de otro programa")
     original = Path.write_bytes
 
     def falla_al_segundo(self, datos):
-        if self.name == "BN597 PC.pts":
+        if self.name == "XX001 PC.pts":
             raise OSError(28, "No queda espacio en el disco")
         return original(self, datos)
 
     monkeypatch.setattr(Path, "write_bytes", falla_al_segundo)
     r = cliente.post("/api/exportar", json=pedido)
     assert r.status_code == 422 and "espacio" in r.json()["detail"]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["BN597.json", "BN597.pts"]
-    assert (tmp_path / "BN597.pts").read_text() == "viejo"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["XX001.json", "XX001.pts"]
+    assert (tmp_path / "XX001.pts").read_text() == "viejo"
