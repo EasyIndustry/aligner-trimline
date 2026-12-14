@@ -25,8 +25,9 @@ from .curvas.parametros import Parametros
 # modelos preparados que se guardan (cada uno ocupa unos cientos de MB con sus índices)
 MAX_PREPARADOS = 3
 _preparados: OrderedDict[str, tuple[Motor, str]] = OrderedDict()
-_candados: dict[str, threading.Lock] = {}
 _global = threading.Lock()
+# se prepara un modelo por vez: recorrer la línea de tiempo no lanza varias preparaciones juntas
+_preparando = threading.Lock()
 
 
 class SinSet(ValueError):
@@ -48,14 +49,13 @@ def base_del_set(nombre: str, ruta: str | None) -> Path:
 
 
 def _motor(malla) -> tuple[Motor, str, float]:
-    """El modelo preparado (y cuánto tardó prepararlo, 0 si ya estaba). Dos pedidos del mismo modelo a la vez
-    esperan al primero en vez de prepararlo dos veces."""
+    """El modelo preparado (y cuánto tardó prepararlo, 0 si ya estaba). Se prepara uno por vez; los pedidos que
+    llegan mientras tanto esperan y, si era el mismo modelo, lo encuentran listo."""
     with _global:
         if malla.id in _preparados:
             _preparados.move_to_end(malla.id)
             return (*_preparados[malla.id], 0.0)
-        candado = _candados.setdefault(malla.id, threading.Lock())
-    with candado:
+    with _preparando:
         with _global:
             if malla.id in _preparados:
                 return (*_preparados[malla.id], 0.0)
@@ -73,6 +73,24 @@ def _motor(malla) -> tuple[Motor, str, float]:
         return motor, base.name, segundos
 
 
+# los que se pueden mover desde la interfaz, con su rango (los demás se validan solo por tipo)
+RANGOS = {"tool_radius": (0.1, 2.0), "brace_thk": (0.1, 2.0), "att_thk": (0.1, 2.0), "cut_depth": (0.0, 3.0),
+          "smooth_times": (0, 1000)}
+
+
+def _validar(p: Parametros) -> None:
+    for k, (lo, hi) in RANGOS.items():
+        v = getattr(p, k)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not np.isfinite(v):
+            raise ValueError(f"{k} tiene que ser un número")
+        if not lo <= v <= hi:
+            raise ValueError(f"{k} va de {lo:g} a {hi:g} (vino {v:g})")
+    if not isinstance(p.smooth_times, int) and not float(p.smooth_times).is_integer():
+        raise ValueError("smooth_times tiene que ser un número entero")
+    if not isinstance(p.path_ccw, bool):
+        raise ValueError("path_ccw es sí o no")
+
+
 def parametros_por_defecto() -> dict:
     return Parametros().como_dict()
 
@@ -86,6 +104,8 @@ def curva(malla, parametros: dict | None = None) -> dict:
     por defecto): contacto (sobre la encía), cl (donde corta) y vectores (el haz), aplanados [x, y, z, …];
     marcas [[x, y, z, ángulo]]; avisos; set; segundos."""
     p = Parametros.desde_dict(parametros or {})
+    _validar(p)
+    p.smooth_times = int(p.smooth_times)
     motor, nombre_set, preparar = _motor(malla)
     if max(p.offset_dientes(), p.offset_attachments()) + 1.0 > motor.campo.hasta:
         raise ValueError(f"en la vista previa el radio y los espesores van hasta {motor.campo.hasta - 1:.1f} mm")

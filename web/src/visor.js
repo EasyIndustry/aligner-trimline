@@ -401,7 +401,7 @@ export async function crearVisor(contenedor) {
    */
   function automatica(datos, { haz = false, cl = false } = {}) {
     for (const o of [...auto.children]) {
-      if (!(o instanceof THREE.Mesh)) o.geometry.dispose();       // las esferas comparten la geometría
+      if (o.geometry !== esfera) o.geometry.dispose();           // las marcas comparten la esfera
       auto.remove(o);
     }
     if (!datos || datos.contacto.length < 6) return;

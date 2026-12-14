@@ -365,7 +365,8 @@ function mostrar() {
   visor.dibujar(mov ? curvas[estado.maxilar][estado.num] ?? null : null, estado.seleccion, estado.elegidos);
   visor.referencia(mov ? referencias[`${estado.maxilar}|${estado.num}`] ?? null : null);
   auto.malla = mov?.malla ?? null;
-  if (auto.porDefecto.tool_radius !== undefined) actualizarAuto(auto.malla, true);   // si ya se sabe qué parámetros hay
+  // con la espera corta: recorrer la línea de tiempo no pide un modelo por cada movimiento que cruza
+  if (auto.porDefecto.tool_radius !== undefined) actualizarAuto(auto.malla);
   const prop = mov ? propuestas[mov.malla] : null;
   visor.propuesta(prop?.propuesta ?? null, prop?.margen ?? null);
   pintarHud();

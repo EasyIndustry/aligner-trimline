@@ -95,3 +95,55 @@ def test_errores_claros(tmp_path):
     partida = set_tipo1(otra, base="XX001-L01-A", separacion=3.0)
     r = cliente.post(f"/api/mallas/{partida['id']}/automatica", json={})
     assert r.status_code == 422 and "se parte" in r.json()["detail"]
+
+
+def _area(pts) -> float:
+    xy = np.asarray(pts).reshape(-1, 3)[:, :2]
+    return 0.5 * float(np.sum(xy[:, 0] * np.roll(xy[:, 1], -1) - np.roll(xy[:, 0], -1) * xy[:, 1]))
+
+
+def test_extremos_del_panel(tmp_path):
+    """Lo que deja poner la pestaña Auto: siempre 200 o un 422 con el motivo, nunca un 500."""
+    m = set_tipo1(tmp_path)
+    url = f"/api/mallas/{m['id']}/automatica"
+    base = cliente.post(url, json={}).json()
+    for params in ({"smooth_times": 0}, {"smooth_times": 500}, {"cut_depth": 0}, {"cut_depth": 3},
+                   {"tool_radius": 0.1, "brace_thk": 0.1}, {"tool_radius": 2.0, "brace_thk": 2.0}, {"path_ccw": False}):
+        r = cliente.post(url, json={"parametros": params})
+        assert r.status_code in (200, 422), (params, r.status_code, r.text)
+        if r.status_code == 422:
+            assert r.json()["detail"], params
+        elif params == {"path_ccw": False}:
+            assert np.sign(_area(r.json()["cl"])) == -np.sign(_area(base["cl"]))
+    for params in ({"tool_radius": "abc"}, {"tool_radius": -1}, {"smooth_times": 2.5}, {"cut_depth": 9},
+                   {"path_ccw": "no"}, {"tool_radius": 2.5}):
+        r = cliente.post(url, json={"parametros": params})
+        assert r.status_code == 422 and r.json()["detail"], (params, r.status_code, r.text)
+
+
+def test_un_modelo_por_vez(tmp_path, monkeypatch):
+    """Dos modelos pedidos a la vez se preparan de a uno."""
+    import threading
+    activos, maximo = [0], [0]
+    original = automatica.Motor
+
+    class Contado(original):
+        def __init__(self, *a, **kw):
+            activos[0] += 1
+            maximo[0] = max(maximo[0], activos[0])
+            try:
+                super().__init__(*a, **kw)
+            finally:
+                activos[0] -= 1
+
+    monkeypatch.setattr(automatica, "Motor", Contado)
+    a = set_tipo1(tmp_path, base="XX000-L01-A")
+    b = set_tipo1(tmp_path, base="XX000-L02-A", n_lado=5)
+    res = {}
+    hilos = [threading.Thread(target=lambda k=k: res.__setitem__(k, cliente.post(f"/api/mallas/{k}/automatica", json={})))
+             for k in (a["id"], b["id"])]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+    assert all(r.status_code == 200 for r in res.values()) and maximo[0] == 1
