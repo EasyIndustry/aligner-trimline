@@ -1209,9 +1209,10 @@ const elegirDonde = 'showSaveFilePicker' in window;
 
 // Exportar: los .pts para la máquina. Los escribe el servidor en la carpeta elegida: el
 // selector del navegador no deja elegir carpetas "del sistema" (Escritorio, Descargas...).
-// Por defecto se exporta en la carpeta del caso (la de los modelos). Si para un proyecto se elige otra, esa
-// queda guardada en el .trimline (exportar.propia); la última que se usó solo sirve si los modelos no tienen
-// carpeta (se arrastraron al programa).
+// Por defecto se exporta en <caso>\Curvas, la estructura de la celda KUKA: <caso>\Impresos\ los STL impresos (los que
+// salen de LargeMeshFab) y <caso>\Curvas\ las curvas dibujadas sobre ellos, con el mismo nombre. Si no existe, el
+// servidor la crea. Si para un proyecto se elige otra, esa queda guardada en el .trimline (exportar.propia); la
+// última que se usó solo sirve si los modelos no tienen carpeta (se arrastraron al programa).
 const campoCarpeta = /** @type {HTMLInputElement} */ ($('carpeta'));
 let carpetaPropia = false;
 try { campoCarpeta.value = localStorage.getItem('trimline.carpeta') ?? ''; } catch { /* sin almacenamiento */ }
@@ -1222,12 +1223,34 @@ function ponerCarpeta(carpeta, propia = true) {
   try { localStorage.setItem('trimline.carpeta', campoCarpeta.value); } catch { /* idem */ }
   if (propia) pintarProyecto();                             // queda con el proyecto: hay que guardarlo
 }
-/** La carpeta del caso: la del primer modelo que se sabe de dónde vino. */
-const carpetaDelCaso = () => carpetaDe(estado.archivos.find((a) => a.ruta)?.ruta);
+const IMPRESOS = 'Impresos', CURVAS = 'Curvas';
+/** La carpeta de los modelos: la del primer modelo que se sabe de dónde vino. */
+const carpetaDeModelos = () => carpetaDe(estado.archivos.find((a) => a.ruta)?.ruta);
+/** La carpeta del caso: la de más arriba que se llama como el ID (`XX000 Apellido Nombre`), si no la que tiene los
+ * modelos en Impresos, si no la de los modelos. */
+function carpetaDelCaso(modelos = carpetaDeModelos()) {
+  if (!modelos) return null;
+  const sep = modelos.includes('\\') ? '\\' : '/';
+  const partes = modelos.split(/[\\/]/);
+  const id = idCaso().toUpperCase();
+  const delId = (p) => id !== 'CASO' && p.toUpperCase().startsWith(id) && !/[A-Za-z0-9]/.test(p.charAt(id.length));
+  let hasta = partes.findIndex((p, i) => i > 0 && delId(p)) + 1;
+  if (!hasta) hasta = partes.at(-1)?.toLowerCase() === IMPRESOS.toLowerCase() ? partes.length - 1 : partes.length;
+  return partes.slice(0, hasta).join(sep);
+}
+/** Donde se exporta por defecto: <caso>\Curvas. */
+const carpetaDeCurvas = () => carpetaDelCaso() && enCarpeta(carpetaDelCaso(), CURVAS);
+/** Aviso si los modelos no son los impresos: la celda compara cada curva con <caso>\Impresos\<mismo nombre>.stl. */
+function avisoImpresos() {
+  const modelos = carpetaDeModelos();
+  if (!modelos || modelos.split(/[\\/]/).at(-1)?.toLowerCase() === IMPRESOS.toLowerCase()) return '';
+  return `Ojo: los modelos no están en una carpeta «${IMPRESOS}». Para la celda KUKA las curvas se dibujan sobre los STL `
+    + `impresos (los que salen de LargeMeshFab, con la base en z 0 y el frente en +X), en <caso>\\${IMPRESOS}\\.`;
+}
 /** Al crear o abrir un proyecto: la que se eligió para él, si no la del caso, si no la de antes. */
 function carpetaDelProyecto(guardada) {
   if (guardada?.carpeta && guardada.propia) ponerCarpeta(guardada.carpeta, true);
-  else if (carpetaDelCaso()) ponerCarpeta(carpetaDelCaso(), false);
+  else if (carpetaDeCurvas()) ponerCarpeta(carpetaDeCurvas(), false);
   else if (guardada?.carpeta) ponerCarpeta(guardada.carpeta, false);
 }
 campoCarpeta.addEventListener('change', () => ponerCarpeta(campoCarpeta.value.trim()));
@@ -1257,10 +1280,9 @@ $('exportar').addEventListener('click', async () => {
     let r;
     try { r = await api.exportar(pedido); } catch (e) {
       if (e.status !== 409) throw e;
-      const pregunta = `${e.message[0].toUpperCase()}${e.message.slice(1)}.\n\nSe mueven a la subcarpeta «revision anterior» `
-        + '(no se borran), así en la carpeta quedan solo las nuevas. ¿Exportar?';
-      if (!confirm(pregunta)) { avisar(''); return; }
-      r = await api.exportar({ ...pedido, mover: true });
+      // lo que la celda KUKA rechazaría y las curvas que ya había, en una sola pregunta
+      if (!confirm(`${e.message}\n\n¿Exportar igual?`)) { avisar(''); return; }
+      r = await api.exportar({ ...pedido, mover: true, aun_asi: true });
     }
     const antes = r.anteriores ? ` Las ${r.anteriores.archivos.length} de antes quedaron en ${r.anteriores.carpeta}` : '';
     avisar(`Exportado en ${r.carpeta}: ${r.archivos.map((f) => f.nombre).join(', ')}.${antes}`);
@@ -1514,12 +1536,14 @@ async function crearProyecto() {
     } catch (e) { avisar(e.message, true); continue; }
     estado.archivos.push({ malla: p.id, nombre: p.nombre, arriba: p.arriba, ruta: p.ruta, maxilar: p.maxilar, mov: p.mov, usar: true });
   }
-  carpetaDelProyecto(null);                                 // exportar en la carpeta de los modelos
+  carpetaDelProyecto(null);                                 // exportar en <caso>\Curvas
   cerrarCarga();
   finCarga();
   irAPaso('puntos');
   await respaldar();
-  avisar(rutaRespaldo ? `Proyecto creado. Respaldo en ${rutaRespaldo}; Guardar (abajo) para elegir nombre y lugar.` : 'Proyecto creado.');
+  const creado = rutaRespaldo ? `Proyecto creado. Respaldo en ${rutaRespaldo}; Guardar (abajo) para elegir nombre y lugar.` : 'Proyecto creado.';
+  // si los modelos no son los impresos, el aviso queda (en rojo, más tiempo) junto con el de proyecto creado
+  avisar(avisoImpresos() ? `${avisoImpresos()} ${creado}` : creado, Boolean(avisoImpresos()));
 }
 
 $('nuevo').addEventListener('click', abrirAsistente);

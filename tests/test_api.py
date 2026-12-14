@@ -8,6 +8,13 @@ from conftest import anillo
 from trimline.app import app
 
 cliente = TestClient(app)
+
+
+def desde_impresos(m: dict, carpeta: Path) -> None:
+    """Como si el modelo se hubiera leído de <caso>/Impresos (el STL impreso): así la exportación no avisa por eso.
+    Hace falta porque la malla se guarda por contenido y el mismo STL de prueba se lee de otras carpetas en otros tests."""
+    from trimline import mallas
+    mallas.obtener(m["id"]).ruta = str(carpeta / "Impresos" / m.get("nombre", "modelo.stl"))
 RAIZ = Path(__file__).resolve().parents[1]
 
 
@@ -121,6 +128,7 @@ def test_guardar_sin_ruta_y_abrir_los_viejos(domo_stl):
 
 def test_exportar_a_una_carpeta(domo_stl, tmp_path):
     m = cliente.post("/api/mallas", params={"nombre": "BN595 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    desde_impresos(m, tmp_path)
     maxilar = {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}
     pedido = {"id": "BN595", "maxilares": {"sup": maxilar}, "carpeta": str(tmp_path)}
     r = cliente.post("/api/exportar", json=pedido)
@@ -150,7 +158,9 @@ def test_exportar_a_una_carpeta(domo_stl, tmp_path):
     # otra vez: otra revisión aparte (pisar, el nombre de antes, también vale)
     r2 = cliente.post("/api/exportar", json={**pedido, "pisar": True}).json()
     assert Path(r2["anteriores"]["carpeta"]) != rev and len(list((tmp_path / "revision anterior").iterdir())) == 2
-    assert cliente.post("/api/exportar", json={**pedido, "carpeta": str(tmp_path / "no-existe")}).status_code == 422
+    # una carpeta que no existe se crea si existe la de arriba (<caso>/Curvas); dos niveles nuevos, no
+    assert cliente.post("/api/exportar", json={**pedido, "carpeta": str(tmp_path / "no-existe" / "tampoco")}).status_code == 422
+    assert not (tmp_path / "no-existe").exists()
 
 
 def test_modelos_arrastrados_se_encuentran_junto_al_trimline(domo_stl, tmp_path):
@@ -240,6 +250,7 @@ def test_avisa_si_el_codigo_cambio(monkeypatch):
 
 def test_curva_adicional_sale_aparte(domo_stl, tmp_path):
     m = cliente.post("/api/mallas", params={"nombre": "BN596 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    desde_impresos(m, tmp_path)
     copia = [{**c, "claves": {"X01": c["claves"]["01"]}} for c in anillo(num="01")]
     maxilar = {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01"),
                "adicionales": {"X01": {"origen": "01", "offset": 1.0, "amplitud": 0.0, "controladores": copia}}}
@@ -283,6 +294,7 @@ def test_exportar_relee_una_malla_soltada(domo_stl, tmp_path):
 
 def test_exportar_si_falla_deja_la_carpeta_como_estaba(domo_stl, tmp_path, monkeypatch):
     m = cliente.post("/api/mallas", params={"nombre": "XX001 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    desde_impresos(m, tmp_path)
     pedido = {"id": "XX001", "maxilares": {"sup": {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}},
               "carpeta": str(tmp_path), "mover": True}
     (tmp_path / "XX001.pts").write_text("viejo")
@@ -299,3 +311,58 @@ def test_exportar_si_falla_deja_la_carpeta_como_estaba(domo_stl, tmp_path, monke
     assert r.status_code == 422 and "espacio" in r.json()["detail"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["XX001.json", "XX001.pts"]
     assert (tmp_path / "XX001.pts").read_text() == "viejo"
+
+
+def arcada(frente: str = "+X", z: float = 6.0, n: int = 300) -> np.ndarray:
+    """Una curva cerrada con forma de arcada (herradura), con los incisivos hacia `frente`."""
+    t = np.radians(np.linspace(-100, 100, n // 2))
+    afuera = np.c_[30 * np.cos(t), 30 * np.sin(t)]
+    adentro = np.c_[20 * np.cos(t), 20 * np.sin(t)][::-1]
+    P = np.vstack([afuera, adentro])
+    giro = {"+X": 0, "+Y": 90, "-X": 180, "-Y": 270}[frente]
+    c, s_ = np.cos(np.radians(giro)), np.sin(np.radians(giro))
+    P = P @ np.array([[c, s_], [-s_, c]])
+    return np.c_[P, np.full(len(P), z)]
+
+
+def test_frente_de_arcada_como_la_celda():
+    from trimline.app import frente_de_arcada
+    for frente in ("+X", "+Y", "-X", "-Y"):
+        assert frente_de_arcada(arcada(frente)) == frente
+    t = np.linspace(0, 2 * np.pi, 300, endpoint=False)
+    assert frente_de_arcada(np.c_[30 * np.cos(t), 30 * np.sin(t), np.zeros_like(t)]) is None    # un círculo: no se sabe
+
+
+def test_avisa_lo_que_rechaza_la_celda(tmp_path):
+    """La celda KUKA rechaza curvas sobre el modelo original: frente en +Y, debajo de la chapa, fuera de Impresos."""
+    from trimline.app import avisos_celda
+    bien = {"maxilar": "inf", "num": "01", "curva": arcada("+X"), "ruta": str(tmp_path / "Impresos" / "XX003-L01-A.stl")}
+    assert avisos_celda([bien]) == []
+    assert avisos_celda([{**bien, "ruta": None}]) == []                     # arrastrado: no se sabe de dónde vino
+    girada = {**bien, "num": "02", "curva": arcada("+Y")}
+    baja = {**bien, "num": "03", "curva": arcada("+X", z=-8.5)}
+    original = {**bien, "num": "04", "ruta": str(tmp_path / "XX003 stl" / "XX003-L04-A.stl")}
+    avisos = avisos_celda([bien, girada, baja, original])
+    assert len(avisos) == 3
+    assert "frente de la arcada en +Y (inf 02)" in avisos[0]
+    assert "z -8.5" in avisos[1] and "(hasta z -8.5; inf 03)" in avisos[1]
+    assert "Impresos" in avisos[2] and "inf 04" in avisos[2]
+
+
+def test_exportar_avisa_y_crea_la_carpeta_de_curvas(domo_stl, tmp_path):
+    from trimline import mallas
+    m = cliente.post("/api/mallas", params={"nombre": "XX004 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    mallas.obtener(m["id"]).ruta = str(tmp_path / "XX004 stl" / "modelo.stl")          # el original, no el impreso
+    curvas = tmp_path / "Curvas"
+    pedido = {"id": "XX004", "maxilares": {"sup": {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}},
+              "carpeta": str(curvas)}
+    r = cliente.post("/api/exportar", json=pedido)
+    assert r.status_code == 409 and "Impresos" in r.json()["detail"]
+    assert not curvas.exists()                                               # sin confirmar no se toca nada
+    r = cliente.post("/api/exportar", json={**pedido, "aun_asi": True})
+    assert r.status_code == 200, r.text
+    assert sorted(p.name for p in curvas.iterdir()) == ["XX004 PC.pts", "XX004.curva", "XX004.pts"]
+    # la próxima vez, el aviso y las curvas de antes van en la misma pregunta
+    r = cliente.post("/api/exportar", json=pedido)
+    assert r.status_code == 409 and "Impresos" in r.json()["detail"] and "curvas de antes" in r.json()["detail"]
+    assert cliente.post("/api/exportar", json={**pedido, "aun_asi": True, "mover": True}).status_code == 200

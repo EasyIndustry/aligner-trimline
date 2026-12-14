@@ -329,6 +329,7 @@ def exportar_trabajo(cuerpo: dict) -> dict:
     if not n and not paso:
         n = 300
     trabajo = {"id": str(cuerpo.get("id") or "caso").strip() or "caso", "maxilares": {}}
+    revisar: list[dict] = []
     try:
         for clave in ORDEN_MAXILARES:
             maxilar = (cuerpo.get("maxilares") or {}).get(clave)
@@ -346,6 +347,7 @@ def exportar_trabajo(cuerpo: dict) -> dict:
                 t = r["tramos"][0]
                 malla = mallas.obtener(m["malla"], m.get("ruta"))
                 frente = malla.mas_cercano(curva.desde_el_frente(t["puntos"], t["claves"], t["info"]))
+                revisar.append({"maxilar": clave, "num": m["num"], "curva": frente, "ruta": malla.ruta})
                 return {
                     "num": m["num"], "cerrada": True, "curva": frente, "modelo": malla.nombre,
                     "controladores": [orden[i["id"]] for i in t["info"] if i["clase"] == "cresta"],
@@ -364,12 +366,62 @@ def exportar_trabajo(cuerpo: dict) -> dict:
     except (KeyError, ValueError, StopIteration) as e:
         raise _error(e) from None
     if cuerpo.get("carpeta"):
-        return _escribir(Path(str(cuerpo["carpeta"])).expanduser(), archivos, bool(cuerpo.get("mover") or cuerpo.get("pisar")))
+        return _escribir(Path(str(cuerpo["carpeta"])).expanduser(), archivos, bool(cuerpo.get("mover") or cuerpo.get("pisar")),
+                         [] if cuerpo.get("aun_asi") else avisos_celda(revisar))
     # un archivo con otra codificación que UTF-8 viaja ya en bytes (base64), tal cual va al disco
     for f in archivos:
         if f.get("codificacion"):
             f["datos"] = base64.b64encode(f.pop("texto").encode(f.pop("codificacion"), errors="replace")).decode()
     return {"archivos": archivos}
+
+
+# Lo que revisa la celda KUKA (kuka-celda, server/curvas.mjs) antes de generar un programa: la curva tiene que estar
+# dibujada sobre el STL IMPRESO, el que sale de LargeMeshFab (base en z 0 sobre la chapa, frente de la arcada en +X),
+# que está en <caso>\Impresos\ con el mismo nombre. Una curva sobre el modelo original (frente en +Y y 12 mm
+# más abajo) la celda la rechaza, y antes de esa regla la pieza le pegó al láser. Acá se avisa al exportar.
+CARPETA_IMPRESOS = "Impresos"
+Z_MIN_CHAPA = 1.0
+
+
+def frente_de_arcada(P) -> str | None:
+    """+X, -X, +Y o -Y: el lado donde la curva pasa por el medio (los incisivos). None si no se ve una arcada.
+    El mismo criterio que analizarCurva de kuka-celda."""
+    P = np.asarray(P, float)
+    frentes = []
+    for a, b, nombre in ((1, 0, "Y"), (0, 1, "X")):
+        a0, a1, b0, b1 = P[:, a].min(), P[:, a].max(), P[:, b].min(), P[:, b].max()
+        ra, rb, bm = a1 - a0, b1 - b0, (b0 + b1) / 2
+        medio = np.abs(P[:, b] - bm) < 0.12 * rb
+        bajo, alto = bool(np.any(medio & (P[:, a] < a0 + 0.2 * ra))), bool(np.any(medio & (P[:, a] > a1 - 0.2 * ra)))
+        if alto != bajo:
+            frentes.append(("+" if alto else "-") + nombre)
+    return frentes[0] if len(frentes) == 1 else None
+
+
+def _cuales(lista: list[dict]) -> str:
+    nombres = [f"{c['maxilar']} {c['num']}" for c in lista]
+    return ", ".join(nombres[:6]) + (f" y {len(nombres) - 6} más" if len(nombres) > 6 else "")
+
+
+def avisos_celda(curvas: list[dict]) -> list[str]:
+    """Por qué la celda KUKA rechazaría estas curvas (vacío si las aceptaría)."""
+    avisos = []
+    giradas = [c for c in curvas if frente_de_arcada(c["curva"]) not in (None, "+X")]
+    if giradas:
+        frentes = sorted({frente_de_arcada(c["curva"]) for c in giradas})
+        avisos.append(f"{len(giradas)} curva(s) con el frente de la arcada en {' / '.join(frentes)} ({_cuales(giradas)}): "
+                      "la celda KUKA espera el frente en +X, como el STL impreso que sale de LargeMeshFab. "
+                      "¿Están dibujadas sobre el modelo original?")
+    bajas = [c for c in curvas if float(np.asarray(c["curva"], float)[:, 2].min()) < Z_MIN_CHAPA]
+    if bajas:
+        zmin = min(float(np.asarray(c["curva"], float)[:, 2].min()) for c in bajas)
+        avisos.append(f"{len(bajas)} curva(s) bajan de z {Z_MIN_CHAPA:g} mm (hasta z {zmin:.1f}; {_cuales(bajas)}): "
+                      "la celda las rechaza porque quedan por debajo de la chapa. En el STL impreso la base está en z 0.")
+    fuera = [c for c in curvas if c.get("ruta") and Path(c["ruta"]).parent.name.lower() != CARPETA_IMPRESOS.lower()]
+    if fuera:
+        avisos.append(f"Los modelos no están en una carpeta «{CARPETA_IMPRESOS}» ({_cuales(fuera)}): la celda compara "
+                      f"cada curva con <caso>\\{CARPETA_IMPRESOS}\\<mismo nombre>.stl, el STL impreso.")
+    return avisos
 
 
 # Al exportar, las curvas que ya hubiera en la carpeta (de este programa o de otro) se mueven a una subcarpeta,
@@ -397,17 +449,26 @@ def _carpeta_revision(carpeta: Path) -> Path:
     return destino
 
 
-def _escribir(carpeta: Path, archivos: list[dict], mover: bool) -> dict:
-    """Deja los archivos exportados en la carpeta. Si ya hay curvas, sin `mover` no hace nada (409); con `mover`
-    las pasa a revision anterior/<fecha y hora> y escribe las nuevas. Si algo falla, la carpeta queda como estaba."""
-    if not carpeta.is_dir():
+def _escribir(carpeta: Path, archivos: list[dict], mover: bool, avisos: list[str] = ()) -> dict:
+    """Deja los archivos exportados en la carpeta; si no existe y sí la de arriba (<caso>\\Curvas), la crea.
+    Si hay avisos para la celda o ya hay curvas, no hace nada y responde 409 con todo junto: el pedido vuelve con
+    `aun_asi` (los avisos) y `mover` (las de antes pasan a revision anterior/<fecha y hora>). Si algo falla, la
+    carpeta queda como estaba."""
+    nueva = not carpeta.exists() and carpeta.parent.is_dir()
+    if not nueva and not carpeta.is_dir():
         raise HTTPException(status_code=422, detail=f"no existe la carpeta {carpeta}")
-    ya = _curvas_anteriores(carpeta)
+    ya = [] if nueva else _curvas_anteriores(carpeta)
+    partes = list(avisos)
     if ya and not mover:
         lista = ", ".join(ya[:8]) + (f" y {len(ya) - 8} más" if len(ya) > 8 else "")
-        raise HTTPException(status_code=409, detail=f"en esa carpeta ya hay curvas de antes: {lista}")
+        partes.append(f"En esa carpeta ya hay curvas de antes: {lista}. Se mueven a la subcarpeta «{REVISION_ANTERIOR}» "
+                      "(no se borran), así en la carpeta quedan solo las nuevas.")
+    if partes:
+        raise HTTPException(status_code=409, detail="\n\n".join(partes))
     destino, movidos, escritos = None, [], []
     try:
+        if nueva:
+            carpeta.mkdir()
         if ya:
             destino = _carpeta_revision(carpeta)
             for nombre in ya:
@@ -429,6 +490,11 @@ def _escribir(carpeta: Path, archivos: list[dict], mover: bool) -> dict:
             try:
                 destino.rmdir()
                 destino.parent.rmdir()                           # si no quedó otra revisión
+            except OSError:
+                pass
+        if nueva:
+            try:
+                carpeta.rmdir()
             except OSError:
                 pass
         raise HTTPException(status_code=422, detail=f"no se pudo escribir en {carpeta}: {e.strerror or e}") from None
