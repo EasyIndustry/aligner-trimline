@@ -1209,15 +1209,29 @@ const elegirDonde = 'showSaveFilePicker' in window;
 
 // Exportar: los .pts para la máquina. Los escribe el servidor en la carpeta elegida: el
 // selector del navegador no deja elegir carpetas "del sistema" (Escritorio, Descargas...).
+// Por defecto se exporta en la carpeta del caso (la de los modelos). Si para un proyecto se elige otra, esa
+// queda guardada en el .trimline (exportar.propia); la última que se usó solo sirve si los modelos no tienen
+// carpeta (se arrastraron al programa).
 const campoCarpeta = /** @type {HTMLInputElement} */ ($('carpeta'));
+let carpetaPropia = false;
 try { campoCarpeta.value = localStorage.getItem('trimline.carpeta') ?? ''; } catch { /* sin almacenamiento */ }
-function ponerCarpeta(carpeta) {
+function ponerCarpeta(carpeta, propia = true) {
   campoCarpeta.value = carpeta ?? '';
   campoCarpeta.title = campoCarpeta.value;
+  carpetaPropia = propia;
   try { localStorage.setItem('trimline.carpeta', campoCarpeta.value); } catch { /* idem */ }
+  if (propia) pintarProyecto();                             // queda con el proyecto: hay que guardarlo
+}
+/** La carpeta del caso: la del primer modelo que se sabe de dónde vino. */
+const carpetaDelCaso = () => carpetaDe(estado.archivos.find((a) => a.ruta)?.ruta);
+/** Al crear o abrir un proyecto: la que se eligió para él, si no la del caso, si no la de antes. */
+function carpetaDelProyecto(guardada) {
+  if (guardada?.carpeta && guardada.propia) ponerCarpeta(guardada.carpeta, true);
+  else if (carpetaDelCaso()) ponerCarpeta(carpetaDelCaso(), false);
+  else if (guardada?.carpeta) ponerCarpeta(guardada.carpeta, false);
 }
 campoCarpeta.addEventListener('change', () => ponerCarpeta(campoCarpeta.value.trim()));
-ponerCarpeta(campoCarpeta.value);
+campoCarpeta.title = campoCarpeta.value;
 
 async function elegirCarpeta() {
   avisar('Elegí la carpeta en la ventana que se abrió…');
@@ -1243,10 +1257,13 @@ $('exportar').addEventListener('click', async () => {
     let r;
     try { r = await api.exportar(pedido); } catch (e) {
       if (e.status !== 409) throw e;
-      if (!confirm(`${e.message[0].toUpperCase()}${e.message.slice(1)}.\n¿Reemplazarlos?`)) { avisar(''); return; }
-      r = await api.exportar({ ...pedido, pisar: true });
+      const pregunta = `${e.message[0].toUpperCase()}${e.message.slice(1)}.\n\nSe mueven a la subcarpeta «revision anterior» `
+        + '(no se borran), así en la carpeta quedan solo las nuevas. ¿Exportar?';
+      if (!confirm(pregunta)) { avisar(''); return; }
+      r = await api.exportar({ ...pedido, mover: true });
     }
-    avisar(`Exportado en ${r.carpeta}: ${r.archivos.map((f) => f.nombre).join(', ')}`);
+    const antes = r.anteriores ? ` Las ${r.anteriores.archivos.length} de antes quedaron en ${r.anteriores.carpeta}` : '';
+    avisar(`Exportado en ${r.carpeta}: ${r.archivos.map((f) => f.nombre).join(', ')}.${antes}`);
   } catch (e) { avisar(e.message, true); }
 });
 
@@ -1259,6 +1276,7 @@ const hayProyecto = () => estado.archivos.length > 0 || pendientes.length > 0;
 /** Lo que cuenta como cambio: el caso, los modelos elegidos y los maxilares (no la vista). */
 const firma = () => JSON.stringify({
   id: idCaso(), archivos: estado.archivos.map(({ malla, maxilar, mov, usar }) => [malla, maxilar, mov, usar]), maxilares: estado.maxilares,
+  exportar: carpetaPropia ? campoCarpeta.value.trim() : '',   // elegir otra carpeta para el proyecto es un cambio
 });
 const hayCambios = () => hayProyecto() && firma() !== firmaGuardada;
 
@@ -1496,6 +1514,7 @@ async function crearProyecto() {
     } catch (e) { avisar(e.message, true); continue; }
     estado.archivos.push({ malla: p.id, nombre: p.nombre, arriba: p.arriba, ruta: p.ruta, maxilar: p.maxilar, mov: p.mov, usar: true });
   }
+  carpetaDelProyecto(null);                                 // exportar en la carpeta de los modelos
   cerrarCarga();
   finCarga();
   irAPaso('puntos');
@@ -1513,7 +1532,7 @@ function datosTrabajo() {
     archivos: [...estado.archivos, ...pendientes].map(({ malla, nombre, maxilar, mov, usar, ruta }) => ({ malla, nombre, maxilar, mov, usar, ruta })),
     maxilares: estado.maxilares,
     vista: { maxilar: estado.maxilar, num: estado.num, modo: estado.modo },
-    exportar: { formato: /** @type {HTMLSelectElement} */ ($('formato')).value, n: Number(/** @type {HTMLInputElement} */ ($('puntos')).value) || 300, carpeta: campoCarpeta.value.trim() },
+    exportar: { formato: /** @type {HTMLSelectElement} */ ($('formato')).value, n: Number(/** @type {HTMLInputElement} */ ($('puntos')).value) || 300, carpeta: campoCarpeta.value.trim(), propia: carpetaPropia },
   };
 }
 
@@ -1604,7 +1623,7 @@ async function aplicarTrabajo({ trabajo: t, mallas, faltan }, nombre) {
   pendientes = faltan ?? [];
   /** @type {HTMLInputElement} */ ($('caso')).value = t.id ?? '';
   if (t.exportar?.n) /** @type {HTMLInputElement} */ ($('puntos')).value = String(t.exportar.n);
-  if (t.exportar?.carpeta) ponerCarpeta(t.exportar.carpeta);
+  carpetaDelProyecto(t.exportar);
   if (t.exportar?.formato && [...$('formato').querySelectorAll('option')].some((o) => o.value === t.exportar.formato)) {
     /** @type {HTMLSelectElement} */ ($('formato')).value = t.exportar.formato;
   }

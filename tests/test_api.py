@@ -128,13 +128,28 @@ def test_exportar_a_una_carpeta(domo_stl, tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["BN595 PC.pts", "BN595.curva", "BN595.pts"]
     assert (tmp_path / "BN595.pts").read_bytes().startswith(b"sup 01\r\n")
     assert (tmp_path / "BN595.curva").read_bytes().decode("latin-1").startswith('{"referencia": ')
-    # una segunda vez no pisa sin permiso
+    # una segunda vez, con curvas de antes (de este programa o de otro), pregunta; y con permiso las mueve a
+    # revision anterior/<fecha y hora>: en la carpeta quedan solo las nuevas
     (tmp_path / "BN595.pts").write_text("viejo")
+    for otro in ("BN595 Apellido Nombre Sup 01 CNC3.pts", "BN595.json", "BN595-U01-A.txt"):
+        (tmp_path / otro).write_text("de otro programa")
+    for queda in ("BN595-U01-A-MatA.txt", "BN595-U01-A.stl", "BN595.trimline", "notas.txt"):
+        (tmp_path / queda).write_text("no es una curva")
     r = cliente.post("/api/exportar", json=pedido)
-    assert r.status_code == 409 and "BN595.pts" in r.json()["detail"]
+    assert r.status_code == 409 and "BN595.pts" in r.json()["detail"] and "BN595.json" in r.json()["detail"]
     assert (tmp_path / "BN595.pts").read_text() == "viejo"
-    assert cliente.post("/api/exportar", json={**pedido, "pisar": True}).status_code == 200
-    assert (tmp_path / "BN595.pts").read_text() != "viejo"
+    r = cliente.post("/api/exportar", json={**pedido, "mover": True})
+    assert r.status_code == 200, r.text
+    rev = Path(r.json()["anteriores"]["carpeta"])
+    assert rev.parent == tmp_path / "revision anterior"
+    assert sorted(p.name for p in rev.iterdir()) == sorted(r.json()["anteriores"]["archivos"]) == [
+        "BN595 Apellido Nombre Sup 01 CNC3.pts", "BN595 PC.pts", "BN595-U01-A.txt", "BN595.curva", "BN595.json", "BN595.pts"]
+    assert (rev / "BN595.pts").read_text() == "viejo"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == [
+        "BN595 PC.pts", "BN595-U01-A-MatA.txt", "BN595-U01-A.stl", "BN595.curva", "BN595.pts", "BN595.trimline", "notas.txt"]
+    # otra vez: otra revisión aparte (pisar, el nombre de antes, también vale)
+    r2 = cliente.post("/api/exportar", json={**pedido, "pisar": True}).json()
+    assert Path(r2["anteriores"]["carpeta"]) != rev and len(list((tmp_path / "revision anterior").iterdir())) == 2
     assert cliente.post("/api/exportar", json={**pedido, "carpeta": str(tmp_path / "no-existe")}).status_code == 422
 
 
@@ -264,3 +279,23 @@ def test_exportar_relee_una_malla_soltada(domo_stl, tmp_path):
     mallas._RUTAS.clear()
     maxilar["movimientos"][0].pop("ruta")
     assert cliente.post("/api/exportar", json={"id": "BN597", "maxilares": {"sup": maxilar}}).status_code == 404
+
+
+def test_exportar_si_falla_deja_la_carpeta_como_estaba(domo_stl, tmp_path, monkeypatch):
+    m = cliente.post("/api/mallas", params={"nombre": "BN597 Caso Prueba 2.0 BIS Sup 01 CNC3.stl"}, content=domo_stl).json()
+    pedido = {"id": "BN597", "maxilares": {"sup": {"movimientos": [{"num": "01", "malla": m["id"]}], "controladores": anillo(num="01")}},
+              "carpeta": str(tmp_path), "mover": True}
+    (tmp_path / "BN597.pts").write_text("viejo")
+    (tmp_path / "BN597.json").write_text("de otro programa")
+    original = Path.write_bytes
+
+    def falla_al_segundo(self, datos):
+        if self.name == "BN597 PC.pts":
+            raise OSError(28, "No queda espacio en el disco")
+        return original(self, datos)
+
+    monkeypatch.setattr(Path, "write_bytes", falla_al_segundo)
+    r = cliente.post("/api/exportar", json=pedido)
+    assert r.status_code == 422 and "espacio" in r.json()["detail"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["BN597.json", "BN597.pts"]
+    assert (tmp_path / "BN597.pts").read_text() == "viejo"

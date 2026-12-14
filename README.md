@@ -46,8 +46,12 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
 6. **Exportar.** `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
-   Los escribe el programa en la carpeta elegida ("Elegir carpeta…" abre el diálogo del
-   sistema; si ya hay archivos con ese nombre, pregunta antes de reemplazarlos).
+   Los escribe el programa en la carpeta de exportar, que por defecto es la del caso (la de los
+   modelos). "Elegir carpeta…" abre el diálogo del sistema para usar otra; esa queda guardada con
+   el proyecto. Si en la carpeta ya hay curvas de antes (de este programa o de otro: los `.pts`, los
+   datos del caso en `.json` o `.curva` y las curvas de ToothCAM `ID-L05-A.txt`), pregunta y las mueve a
+   `revision anterior/<fecha y hora>` (no se borran), así en la carpeta quedan solo las nuevas. Los
+   modelos, el `-MatA.txt` y el `.trimline` no se tocan.
 7. **Guardar.** Mientras trabajás se escribe solo un respaldo, `<ID>.trimline.bak`, en la
    carpeta de los modelos (se abre con Abrir… si algo se cerró mal). Guardar está siempre abajo
    del panel, junto al nombre del proyecto (● si hay cambios sin guardar): la primera vez

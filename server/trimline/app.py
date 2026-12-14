@@ -364,7 +364,7 @@ def exportar_trabajo(cuerpo: dict) -> dict:
     except (KeyError, ValueError, StopIteration) as e:
         raise _error(e) from None
     if cuerpo.get("carpeta"):
-        return _escribir(Path(str(cuerpo["carpeta"])).expanduser(), archivos, bool(cuerpo.get("pisar")))
+        return _escribir(Path(str(cuerpo["carpeta"])).expanduser(), archivos, bool(cuerpo.get("mover") or cuerpo.get("pisar")))
     # un archivo con otra codificación que UTF-8 viaja ya en bytes (base64), tal cual va al disco
     for f in archivos:
         if f.get("codificacion"):
@@ -372,20 +372,68 @@ def exportar_trabajo(cuerpo: dict) -> dict:
     return {"archivos": archivos}
 
 
-def _escribir(carpeta: Path, archivos: list[dict], pisar: bool) -> dict:
-    """Deja los archivos exportados en la carpeta. Sin `pisar`, si ya hay alguno no escribe nada (409)."""
+# Al exportar, las curvas que ya hubiera en la carpeta (de este programa o de otro) se mueven a una subcarpeta,
+# así quedan solo las nuevas: la app del KUKA toma el primer .pts de 9 letras y el primer .json/.curva que encuentra
+# en la carpeta (sin entrar en subcarpetas). Cuentan como curvas: los .pts, los datos del caso (.json, .curva) y las
+# curvas de ToothCAM (ID-L05-A.txt; no el -MatA.txt ni los modelos).
+REVISION_ANTERIOR = "revision anterior"
+_CURVA_TOOTHCAM = re.compile(r"^[A-Za-z]{2}\d{3,5}-[LU]\d{2}-[A-Za-z]\.txt$")
+
+
+def _curvas_anteriores(carpeta: Path) -> list[str]:
+    with os.scandir(carpeta) as it:
+        return sorted(e.name for e in it if e.is_file() and (e.name.lower().endswith((".pts", ".json", ".curva"))
+                                                             or _CURVA_TOOTHCAM.match(e.name)))
+
+
+def _carpeta_revision(carpeta: Path) -> Path:
+    """revision anterior/<fecha y hora>: una por exportación, así no se mezclan."""
+    base = carpeta / REVISION_ANTERIOR / time.strftime("%Y-%m-%d %H-%M-%S")
+    destino, n = base, 1
+    while destino.exists():
+        n += 1
+        destino = base.with_name(f"{base.name} ({n})")
+    destino.mkdir(parents=True)
+    return destino
+
+
+def _escribir(carpeta: Path, archivos: list[dict], mover: bool) -> dict:
+    """Deja los archivos exportados en la carpeta. Si ya hay curvas, sin `mover` no hace nada (409); con `mover`
+    las pasa a revision anterior/<fecha y hora> y escribe las nuevas. Si algo falla, la carpeta queda como estaba."""
     if not carpeta.is_dir():
         raise HTTPException(status_code=422, detail=f"no existe la carpeta {carpeta}")
-    ya = [f["nombre"] for f in archivos if (carpeta / f["nombre"]).exists()]
-    if ya and not pisar:
-        raise HTTPException(status_code=409, detail=f"ya existen en esa carpeta: {', '.join(ya)}")
+    ya = _curvas_anteriores(carpeta)
+    if ya and not mover:
+        lista = ", ".join(ya[:8]) + (f" y {len(ya) - 8} más" if len(ya) > 8 else "")
+        raise HTTPException(status_code=409, detail=f"en esa carpeta ya hay curvas de antes: {lista}")
+    destino, movidos, escritos = None, [], []
     try:
+        if ya:
+            destino = _carpeta_revision(carpeta)
+            for nombre in ya:
+                os.replace(carpeta / nombre, destino / nombre)
+                movidos.append(nombre)
         for f in archivos:
             # bytes tal cual: el texto ya trae sus saltos CRLF
             (carpeta / f["nombre"]).write_bytes(f["texto"].encode(f.get("codificacion") or "utf-8", errors="replace"))
+            escritos.append(f["nombre"])
     except OSError as e:
+        for nombre in escritos:                                  # dejar la carpeta como estaba
+            (carpeta / nombre).unlink(missing_ok=True)
+        for nombre in movidos:
+            try:
+                os.replace(destino / nombre, carpeta / nombre)
+            except OSError:
+                pass
+        if destino is not None:
+            try:
+                destino.rmdir()
+                destino.parent.rmdir()                           # si no quedó otra revisión
+            except OSError:
+                pass
         raise HTTPException(status_code=422, detail=f"no se pudo escribir en {carpeta}: {e.strerror or e}") from None
-    return {"carpeta": str(carpeta), "archivos": [{"nombre": f["nombre"]} for f in archivos]}
+    return {"carpeta": str(carpeta), "archivos": [{"nombre": f["nombre"]} for f in archivos],
+            "anteriores": {"carpeta": str(destino), "archivos": movidos} if movidos else None}
 
 
 @app.post("/api/carpeta/elegir")
