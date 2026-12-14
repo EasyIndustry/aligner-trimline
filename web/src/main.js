@@ -278,7 +278,25 @@ const auto = {
   /** El número del último pedido: las respuestas que llegan tarde se descartan. */
   pedido: 0,
   espera: /** @type {any} */ (0),
+  /** Las curvas ya calculadas, por 'malla|parámetros': al volver a un movimiento se ven sin pedirlas. */
+  hechas: /** @type {Map<string, any>} */ (new Map()),
+  /** La tanda de "Generar todas" en curso, o null. */
+  lote: /** @type {{ cancelado: boolean } | null} */ (null),
 };
+const claveAuto = (malla, params) => `${malla}|${JSON.stringify(params)}`;
+function guardarHecha(clave, datos) {
+  auto.hechas.delete(clave);
+  auto.hechas.set(clave, datos);
+  while (auto.hechas.size > 300) auto.hechas.delete(auto.hechas.keys().next().value);
+}
+/** Dibuja una curva que llegó del servidor (o ya estaba calculada) y dice cómo salió. */
+function mostrarHecha(r, yaEstaba = false) {
+  auto.datos = r;
+  dibujarAuto();
+  const { preparar, curva } = r.segundos;
+  const tiempo = yaEstaba ? 'ya calculada' : preparar ? `preparado en ${preparar.toFixed(1)} s, curva en ${curva.toFixed(2)} s` : `curva en ${curva.toFixed(2)} s`;
+  estadoAuto([`${r.set}: ${tiempo}.`, ...r.avisos].join(' '), r.avisos.length > 0);
+}
 const camposAuto = /** @type {HTMLInputElement[]} */ ([...document.querySelectorAll('[data-param]')]);
 function estadoAuto(texto, error = false) {
   const e = $('auto-estado');
@@ -298,26 +316,25 @@ function actualizarAuto(malla = auto.malla, inmediato = false) {
   }
   const malos = camposAuto.filter((c) => c.type !== 'checkbox' && !Number.isFinite(auto.params[c.dataset.param]));
   if (malos.length) { estadoAuto('Falta un valor en los parámetros.', true); return; }
-  const clave = `${malla}|${JSON.stringify(auto.params)}`;
+  const clave = claveAuto(malla, auto.params);
   if (clave === auto.clave) return;                       // ya está dibujada o pedida
   clearTimeout(auto.espera);
   auto.clave = clave;
+  const hecha = auto.hechas.get(clave);
+  if (hecha) { auto.pedido++; mostrarHecha(hecha, true); return; }   // ya calculada: sin esperar
   if (auto.datos && auto.datos.malla !== malla) { auto.datos = null; dibujarAuto(); }   // era de otro modelo
   const params = { ...auto.params };
-  auto.espera = setTimeout(() => pedirAuto(malla, params), inmediato ? 0 : 300);
+  auto.espera = setTimeout(() => pedirAuto(malla, params, clave), inmediato ? 0 : 300);
 }
 
-async function pedirAuto(malla, params) {
+async function pedirAuto(malla, params, clave) {
   const n = ++auto.pedido;
   const lento = setTimeout(() => { if (n === auto.pedido) estadoAuto('Preparando el modelo (la primera vez tarda unos segundos)…'); }, 500);
   try {
-    const r = await api.automatica(malla, params);
+    const r = { ...(await api.automatica(malla, params)), malla };
+    guardarHecha(clave, r);
     if (n !== auto.pedido) return;                        // llegó tarde: ya se pidió otra
-    auto.datos = { ...r, malla };
-    dibujarAuto();
-    const { preparar, curva } = r.segundos;
-    const tiempo = preparar ? `preparado en ${preparar.toFixed(1)} s, curva en ${curva.toFixed(2)} s` : `curva en ${curva.toFixed(2)} s`;
-    estadoAuto([`${r.set}: ${tiempo}.`, ...r.avisos].join(' '), r.avisos.length > 0);
+    mostrarHecha(r);
   } catch (e) {
     if (n !== auto.pedido) return;
     auto.datos = null; dibujarAuto();                     // la clave queda: no se reintenta hasta que algo cambie
@@ -341,6 +358,62 @@ for (const c of camposAuto) {
     actualizarAuto();
   });
 }
+/** "Generar todas las curvas": la curva de cada movimiento de los dos maxilares, de a una (el servidor prepara un
+ * modelo por vez), con los parámetros de ahora. Se corta si se cancela o si cambian los parámetros. */
+async function generarTodas() {
+  const nota = (texto, error = false) => { const e = $('auto-lote'); e.textContent = texto; e.classList.toggle('error', error); };
+  const boton = /** @type {HTMLButtonElement} */ ($('auto-todas'));
+  if (auto.lote) {                                         // corta entre un modelo y el siguiente
+    auto.lote.cancelado = true;
+    boton.disabled = true;
+    nota('Cancelando: termina el modelo que está preparando…');
+    return;
+  }
+  const items = [], vistas = new Set();
+  for (const mx of estado.maxilar === 'sup' ? ['sup', 'inf'] : ['inf', 'sup']) {
+    for (const m of numsLinea(mx)) {
+      if (!m.malla || vistas.has(m.malla)) continue;    // una curva adicional usa la malla de su movimiento
+      vistas.add(m.malla);
+      items.push({ malla: m.malla, nombre: `${mx} ${m.num}` });
+    }
+  }
+  if (!items.length) { nota('Primero creá o abrí un proyecto con modelos.', true); return; }
+  if (camposAuto.some((c) => c.type !== 'checkbox' && !Number.isFinite(auto.params[c.dataset.param]))) { nota('Falta un valor en los parámetros.', true); return; }
+  if (!auto.ver) {
+    /** @type {HTMLInputElement} */ ($('auto-ver')).checked = true;
+    auto.ver = true;
+    try { localStorage.setItem('trimline.auto.ver', '1'); } catch { /* sin almacenamiento */ }
+    auto.clave = ''; actualizarAuto(auto.malla, true);
+  }
+  const params = { ...auto.params }, firma = JSON.stringify(params);
+  const lote = (auto.lote = { cancelado: false });
+  boton.textContent = 'Cancelar';
+  const t0 = performance.now(), segundos = () => Math.round((performance.now() - t0) / 1000);
+  const fallas = [];
+  let listas = 0, corte = '';
+  for (const [i, it] of items.entries()) {
+    if (lote.cancelado) { corte = 'Cancelado.'; break; }
+    if (JSON.stringify(auto.params) !== firma) { corte = 'Se cambiaron los parámetros: generalas de nuevo.'; break; }
+    if (!lote.cancelado) nota(`Generando ${i + 1} de ${items.length} (${it.nombre})… ${segundos()} s`);
+    const clave = claveAuto(it.malla, params);
+    if (!auto.hechas.has(clave)) {
+      try {
+        guardarHecha(clave, { ...(await api.automatica(it.malla, params)), malla: it.malla });
+      } catch (e) {
+        fallas.push(`${it.nombre}: ${e.message}`);
+        continue;
+      }
+    }
+    listas++;
+    if (clave === auto.clave && !auto.datos) { auto.pedido++; mostrarHecha(auto.hechas.get(clave), true); }   // la que se mira
+  }
+  auto.lote = null;
+  boton.textContent = 'Generar todas las curvas';
+  boton.disabled = false;
+  const resumen = `${corte ? `${corte} ` : ''}Listas ${listas} de ${items.length} curvas (${segundos()} s).`;
+  nota(fallas.length ? `${resumen} No salieron ${fallas.length}: ${fallas.join(' · ')}` : resumen, fallas.length > 0 || !!corte);
+}
+$('auto-todas').addEventListener('click', generarTodas);
 $('auto-restablecer').addEventListener('click', () => { auto.params = { ...auto.porDefecto }; ponerCamposAuto(); actualizarAuto(auto.malla, true); });
 for (const [id, k] of /** @type {const} */ ([['auto-ver', 'ver'], ['auto-haz', 'haz'], ['auto-cl', 'cl']])) {
   const casilla = /** @type {HTMLInputElement} */ ($(id));

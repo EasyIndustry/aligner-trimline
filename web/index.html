@@ -182,6 +182,10 @@
         <label class="fila">Smooth times <input data-param="smooth_times" type="number" min="0" max="500" step="10" /></label>
         <div class="fila casillas"><label><input data-param="path_ccw" type="checkbox" /> Path CCW (sentido antihorario)</label></div>
         <div class="botones cols-2"><button id="auto-restablecer" type="button">Valores por defecto</button></div>
+        <h2>Todos los movimientos</h2>
+        <p class="nota">Calcula la curva automática de cada movimiento del proyecto (unos segundos por modelo), para recorrer la línea de tiempo y verlas sin esperar. Se ven nada más: no entran en lo que se exporta.</p>
+        <div class="botones cols-2"><button id="auto-todas" class="principal" type="button">Generar todas las curvas</button></div>
+        <p class="nota" id="auto-lote"></p>
         <h2>Ver también</h2>
         <div class="fila casillas">
           <label><input id="auto-haz" type="checkbox" /> Eje de la herramienta</label>

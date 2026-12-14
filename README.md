@@ -62,8 +62,9 @@ separado, como los deja el export para ToothCAM (`<modelo>-gum.stl`, `<modelo>-t
 `<modelo>-att.stl`), se puede ver en violeta la curva que calcula el motor de curvas con los
 parámetros de ToothCAM (tool radius, brace thk, cut depth, smooth times, sentido), además del eje
 de la herramienta y las marcas. La primera vez que se mira un modelo tarda unos segundos en
-prepararlo; después cada cambio de parámetro sale en menos de un segundo. Es una vista previa: no
-toca los puntos ni lo que se exporta. Al crear el proyecto esos archivos no se listan como modelos.
+prepararlo; después cada cambio de parámetro sale en menos de un segundo. "Generar todas las curvas"
+las calcula para todos los movimientos de una vez, para recorrer la línea de tiempo sin esperar. Es una
+vista previa: no toca los puntos ni lo que se exporta. Al crear el proyecto esos archivos no se listan como modelos.
 
 Ctrl+Z deshace y Ctrl+Y (o Ctrl+Shift+Z) rehace; Ctrl+S guarda.
 
