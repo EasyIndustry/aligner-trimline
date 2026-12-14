@@ -147,3 +147,26 @@ def test_un_modelo_por_vez(tmp_path, monkeypatch):
     for h in hilos:
         h.join()
     assert all(r.status_code == 200 for r in res.values()) and maximo[0] == 1
+
+
+def test_registro_por_curva(tmp_path, caplog):
+    """Cada curva deja una línea en el registro: qué modelo (sin carpeta), cómo salió, tiempos y parámetros."""
+    import logging
+    m = set_tipo1(tmp_path)
+    otra = tmp_path / "sin"
+    otra.mkdir()
+    sin = set_tipo1(otra, base="XX002-L01-A", con_set=False, n_lado=5)   # otro modelo (mismo contenido = misma malla)
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        assert cliente.post(f"/api/mallas/{m['id']}/automatica", json={}).status_code == 200
+        assert cliente.post(f"/api/mallas/{sin['id']}/automatica", json={}).status_code == 422
+    lineas = [r.getMessage() for r in caplog.records if "curva automática" in r.getMessage()]
+    assert any("XX000-L01-A: ok, leer" in l and "preparar" in l and "tool_radius=1.2" in l for l in lineas), lineas
+    assert any("XX002-L01-A: no salió" in l and "-gum.stl" in l for l in lineas), lineas
+    assert not any(str(tmp_path) in l for l in lineas)
+
+
+def test_registro_sin_nombres_de_pacientes():
+    from types import SimpleNamespace
+    m = SimpleNamespace(id="x", nombre="0044 Perez Juan 1.0 sup 01.stl", ruta="/casos/0044 Perez Juan/0044 Perez Juan 1.0 sup 01.stl")
+    assert automatica._cual(m) == "0044 sup 01"
+    assert automatica._cual(SimpleNamespace(id="x", nombre="BW000-U01-A.stl", ruta="/casos/BW000 Perez/BW000-U01-A.stl")) == "BW000-U01-A"

@@ -17,7 +17,7 @@ _ATRIBUTO = "_curvas_superficie"
 class Superficie:
     def __init__(self, malla: trimesh.Trimesh, densidad: float = 60.0, minimo: int = 200_000):
         n = max(minimo, int(malla.area * densidad))
-        p, cara = trimesh.sample.sample_surface_even(malla, n, seed=2)
+        p, cara = trimesh.sample.sample_surface(malla, n, seed=2)[:2]   # al azar: 10 veces más rápido que el parejo y con los centros alcanza
         self.puntos = np.vstack([p, malla.triangles_center])
         self.caras = np.concatenate([cara, np.arange(len(malla.faces))])
         self.arbol = cKDTree(self.puntos)

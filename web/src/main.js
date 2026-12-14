@@ -358,15 +358,16 @@ for (const c of camposAuto) {
     actualizarAuto();
   });
 }
-/** "Generar todas las curvas": la curva de cada movimiento de los dos maxilares, de a una (el servidor prepara un
- * modelo por vez), con los parámetros de ahora. Se corta si se cancela o si cambian los parámetros. */
+/** "Generar todas las curvas": la curva de cada movimiento de los dos maxilares, de a dos pedidos (el servidor lee
+ * dos modelos a la vez y prepara de a uno), con los parámetros de ahora. Se corta si se cancela o si cambian los
+ * parámetros. */
 async function generarTodas() {
   const nota = (texto, error = false) => { const e = $('auto-lote'); e.textContent = texto; e.classList.toggle('error', error); };
   const boton = /** @type {HTMLButtonElement} */ ($('auto-todas'));
   if (auto.lote) {                                         // corta entre un modelo y el siguiente
     auto.lote.cancelado = true;
     boton.disabled = true;
-    nota('Cancelando: termina el modelo que está preparando…');
+    nota('Cancelando: terminan los modelos que se están preparando…');
     return;
   }
   const items = [], vistas = new Set();
@@ -389,29 +390,37 @@ async function generarTodas() {
   const lote = (auto.lote = { cancelado: false });
   boton.textContent = 'Cancelar';
   const t0 = performance.now(), segundos = () => Math.round((performance.now() - t0) / 1000);
-  const fallas = [];
-  let listas = 0, corte = '';
-  for (const [i, it] of items.entries()) {
-    if (lote.cancelado) { corte = 'Cancelado.'; break; }
-    if (JSON.stringify(auto.params) !== firma) { corte = 'Se cambiaron los parámetros: generalas de nuevo.'; break; }
-    if (!lote.cancelado) nota(`Generando ${i + 1} de ${items.length} (${it.nombre})… ${segundos()} s`);
-    const clave = claveAuto(it.malla, params);
-    if (!auto.hechas.has(clave)) {
+  const fallas = /** @type {{ i: number, texto: string }[]} */ ([]);
+  const enCurso = new Set();
+  let siguiente = 0, terminadas = 0, listas = 0, corte = '';
+  const avance = () => {
+    if (!lote.cancelado) nota(`Generando… ${terminadas} de ${items.length} hechas${enCurso.size ? ` (ahora: ${[...enCurso].join(', ')})` : ''} · ${segundos()} s`);
+  };
+  // de a dos: mientras el servidor prepara uno, el siguiente se va leyendo de la carpeta
+  const trabajar = async () => {
+    while (siguiente < items.length) {
+      if (lote.cancelado) { corte = 'Cancelado.'; return; }
+      if (JSON.stringify(auto.params) !== firma) { corte = 'Se cambiaron los parámetros: generalas de nuevo.'; return; }
+      const i = siguiente++, it = items[i];
+      const clave = claveAuto(it.malla, params);
+      enCurso.add(it.nombre); avance();
       try {
-        guardarHecha(clave, { ...(await api.automatica(it.malla, params)), malla: it.malla });
+        if (!auto.hechas.has(clave)) guardarHecha(clave, { ...(await api.automatica(it.malla, params)), malla: it.malla });
+        listas++;
+        if (clave === auto.clave && !auto.datos) { auto.pedido++; mostrarHecha(auto.hechas.get(clave), true); }   // la que se mira
       } catch (e) {
-        fallas.push(`${it.nombre}: ${e.message}`);
-        continue;
+        fallas.push({ i, texto: `${it.nombre}: ${e.message}` });
       }
+      enCurso.delete(it.nombre); terminadas++; avance();
     }
-    listas++;
-    if (clave === auto.clave && !auto.datos) { auto.pedido++; mostrarHecha(auto.hechas.get(clave), true); }   // la que se mira
-  }
+  };
+  await Promise.all([trabajar(), trabajar()]);
   auto.lote = null;
   boton.textContent = 'Generar todas las curvas';
   boton.disabled = false;
   const resumen = `${corte ? `${corte} ` : ''}Listas ${listas} de ${items.length} curvas (${segundos()} s).`;
-  nota(fallas.length ? `${resumen} No salieron ${fallas.length}: ${fallas.join(' · ')}` : resumen, fallas.length > 0 || !!corte);
+  const no = fallas.sort((x, y) => x.i - y.i).map((f) => f.texto);
+  nota(no.length ? `${resumen} No salieron ${no.length}: ${no.join(' · ')}` : resumen, no.length > 0 || !!corte);
 }
 $('auto-todas').addEventListener('click', generarTodas);
 $('auto-restablecer').addEventListener('click', () => { auto.params = { ...auto.porDefecto }; ponerCamposAuto(); actualizarAuto(auto.malla, true); });
