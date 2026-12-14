@@ -90,7 +90,7 @@ _SOLO_ID = re.compile(r"^[A-Za-z0-9]+-[LU]\d+-[A-Za-z0-9]+$")
 
 
 def _cual(malla) -> str:
-    """Cómo se nombra el modelo en el registro: el nombre si es solo el ID (BW334-U01-A); si no, ID, maxilar y
+    """Cómo se nombra el modelo en el registro: el nombre si es solo el ID (XX000-U01-A); si no, ID, maxilar y
     movimiento, para no escribir nombres de pacientes ni carpetas."""
     nombre = Path(malla.ruta or malla.nombre).stem
     if _SOLO_ID.match(nombre):
