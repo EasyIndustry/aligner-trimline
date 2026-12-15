@@ -49,13 +49,17 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
    estaban, apoyadas en cada modelo; un clic en otro movimiento deja un keyframe ahí (anillo
    blanco). Con el modo prendido el clic pone la marca aunque haya un punto de la curva cerca.
    "Borrar marcas" saca las dos en todos los movimientos (Ctrl+Z vuelve).
+   En cada marca se ve en amarillo cómo queda grabado un logo de ejemplo ("KS" en Arial, 3 mm de
+   alto; texto y alto se cambian ahí y quedan en el navegador): el texto en un plano horizontal
+   sobre la marca, proyectado hacia abajo siguiendo la vertical del modelo, como lo graba el láser
+   de fibra con la pieza dientes arriba. El "arriba" del logo mira al frente de la arcada (+X).
 6. **Exportar.** `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
    Las marcas láser salen aparte, en `<ID> LASER.pts`: un bloque por maxilar y movimiento
    (`inf 01`) con dos líneas, la marca 1 y la 2, de 9 números `x y z nx ny nz ux uy uz`: el punto
    (en las mismas coordenadas que la curva), la normal de la superficie hacia afuera y el «arriba»
-   del logo (por ahora, el frente de la arcada). Es el formato acordado con la celda KUKA para
+   del logo, horizontal (el frente de la arcada, como en la vista previa). Es el formato acordado con la celda KUKA para
    grabar con el láser de fibra. Hacen falta las dos (con una sola no exporta y avisa). La celda
    no lo toma como curva de ningún movimiento (como el `PC.pts`).
    Los escribe el programa en la carpeta de exportar, que por defecto es `<caso>\Curvas`. Al crear

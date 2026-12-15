@@ -473,7 +473,9 @@ function mostrar() {
   visor.mostrar(mov?.malla ?? null);
   visor.dibujar(mov ? curvas[estado.maxilar][estado.num] ?? null : null, estado.seleccion, estado.elegidos);
   visor.referencia(mov ? referencias[`${estado.maxilar}|${estado.num}`] ?? null : null);
-  visor.laser(mov && !esAdicional(estado.num) ? curvas[estado.maxilar][estado.num]?.laser ?? null : null);
+  const marcas = mov && !esAdicional(estado.num) ? curvas[estado.maxilar][estado.num]?.laser ?? null : null;
+  visor.laser(marcas);
+  visor.logo(marcas, { ...logoDeEjemplo(), arriba: estado.archivos.find((a) => a.malla === mov?.malla)?.arriba ?? [0, 0, 1] });
   auto.malla = mov?.malla ?? null;
   // con la espera corta: recorrer la línea de tiempo no pide un modelo por cada movimiento que cruza
   if (auto.porDefecto.tool_radius !== undefined) actualizarAuto(auto.malla);
@@ -1012,6 +1014,19 @@ function ponerLaser(id, pos) {
   else lista.push({ id, claves: { [estado.num]: pos } });
   pintarPanel();
   resolverTodo();
+}
+
+/** El logo que se muestra proyectado en cada marca: solo de ejemplo (el real lo pone la celda), queda en el navegador. */
+function logoDeEjemplo() {
+  const texto = /** @type {HTMLInputElement} */ ($('logo-texto')).value;
+  const alto = Number(/** @type {HTMLInputElement} */ ($('logo-alto')).value);
+  return { texto, alto };
+}
+for (const [id, clave] of [['logo-texto', 'trimline.logo.texto'], ['logo-alto', 'trimline.logo.alto']]) {
+  const campo = /** @type {HTMLInputElement} */ ($(id));
+  const guardado = localStorage.getItem(clave);
+  if (guardado !== null) campo.value = guardado;
+  campo.addEventListener('input', () => { localStorage.setItem(clave, campo.value); mostrar(); });
 }
 
 function borrarLaser() {

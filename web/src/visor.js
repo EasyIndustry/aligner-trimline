@@ -508,6 +508,82 @@ export async function crearVisor(contenedor) {
     }
   }
 
+  // ---------- vista previa del logo: el texto en un plano horizontal sobre la marca, proyectado hacia abajo ----------
+  // Como lo graba el láser de fibra: el haz baja vertical (la pieza va con los dientes arriba) y el galvo rellena el
+  // logo; donde la superficie está más abajo o inclinada, la proyección se deforma igual que la marca real.
+  const logos = new THREE.Group();
+  raiz.add(logos);
+  const matLogo = new THREE.PointsMaterial({ color: 0xffe14d, size: 2, sizeAttenuation: false });
+  const sonda = new THREE.Mesh();                 // la malla que se mira, sin transformar: rayos en coordenadas del archivo
+  const rayoLogo = new THREE.Raycaster();
+  rayoLogo.firstHitOnly = true;
+  let firmaLogos = '';
+  /** Muestras del texto en mm, centradas: [[a, b], ...] con a hacia la derecha de la lectura y b hacia arriba. */
+  const mascaras = new Map();
+  function muestras(texto, alto, paso = 0.05) {
+    const clave = `${texto}|${alto}|${paso}`;
+    if (mascaras.has(clave)) return mascaras.get(clave);
+    const px = 160, c = document.createElement('canvas');
+    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
+    g.font = `${px}px Arial, "Liberation Sans", Helvetica, sans-serif`;
+    c.width = Math.ceil(g.measureText(texto).width) + 40; c.height = Math.ceil(px * 1.4);
+    g.font = `${px}px Arial, "Liberation Sans", Helvetica, sans-serif`;
+    g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText(texto, 20, c.height / 2);
+    const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+    let x0 = width, x1 = -1, y0 = height, y1 = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < 128) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const out = [];
+    if (x1 >= 0) {
+      const mm = alto / (y1 - y0 + 1), cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, salto = Math.max(1, paso / mm);
+      for (let y = y0; y <= y1; y += salto) for (let x = x0; x <= x1; x += salto) {
+        if (data[(Math.round(y) * width + Math.round(x)) * 4 + 3] >= 128) out.push([(x - cx) * mm, (cy - y) * mm]);
+      }
+    }
+    mascaras.set(clave, out);
+    return out;
+  }
+  /**
+   * Dibuja el logo de ejemplo proyectado sobre la malla que se mira, en cada marca ([{ pos }]), o lo saca (null).
+   * `arriba`: la vertical del modelo (de la base a los dientes); el «arriba» del logo es el frente de la arcada (+X)
+   * puesto horizontal, igual que el que se exporta (ux uy uz).
+   */
+  function logo(marcas, { texto = 'KS', alto = 3, arriba = [0, 0, 1] } = {}) {
+    const firma = JSON.stringify([actual, marcas?.map((m) => m.pos), texto, alto, arriba]);
+    if (firma === firmaLogos) return;
+    firmaLogos = firma;
+    for (const o of [...logos.children]) { o.geometry.dispose(); logos.remove(o); }
+    if (!marcas?.length || !malla.visible || !texto.trim() || !(alto > 0)) return;
+    const z = new THREE.Vector3(...arriba).normalize();
+    const u = new THREE.Vector3(1, 0, 0).addScaledVector(z, -z.x);
+    if (u.length() < 0.2) u.set(0, 1, 0).addScaledVector(z, -z.y);
+    u.normalize();
+    const r = new THREE.Vector3().crossVectors(u, z);          // hacia la derecha, mirando desde el haz
+    sonda.geometry = malla.geometry;
+    const abajo = z.clone().negate(), o = new THREE.Vector3(), pos = [];
+    const lista = muestras(texto, alto);
+    for (const m of marcas) {
+      const centro = new THREE.Vector3(...m.pos).addScaledVector(z, 15);
+      for (const [a, b] of lista) {
+        o.copy(centro).addScaledVector(r, a).addScaledVector(u, b);
+        rayoLogo.set(o, abajo);
+        const [golpe] = rayoLogo.intersectObject(sonda, false);
+        if (golpe) pos.push(golpe.point.x + z.x * 0.03, golpe.point.y + z.y * 0.03, golpe.point.z + z.z * 0.03);
+      }
+    }
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const puntosLogo = new THREE.Points(g, matLogo);
+    puntosLogo.userData = { noEdge: true, noAO: true };
+    puntosLogo.renderOrder = 10;
+    puntosLogo.frustumCulled = false;
+    logos.add(puntosLogo);
+  }
+
   /** La opacidad del modelo (1 = sólido). Transparente, la curva y los puntos de atrás se ven. */
   function opacidad(v) {
     const transparente = v < 0.999;
@@ -525,5 +601,5 @@ export async function crearVisor(contenedor) {
     return motor.view.project([p.x, p.y, p.z]);
   }
 
-  return { segmentacion, propuesta, referencia, automatica, laser, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
+  return { segmentacion, propuesta, referencia, automatica, laser, logo, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
 }

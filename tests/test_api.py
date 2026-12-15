@@ -411,9 +411,9 @@ def test_marcas_laser_se_exportan_aparte(domo_stl, tmp_path):
     assert cerca(puntos[0], a) and cerca(puntos[1], b) and cerca(puntos[4], otro) and cerca(puntos[5], b)
     for f in filas:
         n, u = f[3:6], f[6:9]
-        assert abs(np.linalg.norm(n) - 1) < 1e-5 and abs(np.linalg.norm(u) - 1) < 1e-5 and abs(n @ u) < 1e-5
+        assert abs(np.linalg.norm(n) - 1) < 1e-5 and abs(np.linalg.norm(u) - 1) < 1e-5
         assert n @ (f[:3] / np.linalg.norm(f[:3])) > 0.99                   # en el domo, hacia afuera = radial
-        assert u[0] > 0                                                     # el logo mira al frente (+X)
+        assert np.allclose(u, [1, 0, 0])                                    # el logo, horizontal y mirando al frente
     # en el formato de un archivo por curva, también; y una exportación nueva mueve la anterior a revision anterior
     r = cliente.post("/api/exportar", json={**pedido, "formato": "pts-por-curva", "mover": True})
     assert r.status_code == 200, r.text

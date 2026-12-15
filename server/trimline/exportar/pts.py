@@ -23,8 +23,9 @@ Las curvas adicionales (`X18`: una copia del 18 ajustada aparte) van SOLO en su 
 Un bloque por maxilar y movimiento (`inf 00`) con dos líneas, la marca 1 y la marca 2, de 9 números
 `x y z nx ny nz ux uy uz` (acordado con kuka-celda, que las graba con el láser de fibra): el punto sobre el
 modelo de ese movimiento, en sus mismas coordenadas (las de la curva); la normal de la superficie hacia afuera
-(promedio de 1,5 mm alrededor); y el «arriba» del logo sobre la superficie (por ahora, el frente de la arcada,
-+X, proyectado: ver proyecto.arriba_del_logo). Las dos son unitarias. Las adicionales no llevan
+(promedio de 1,5 mm alrededor); y el «arriba» del logo, horizontal: el frente de la arcada, +X, perpendicular a
+la vertical del modelo (proyecto.arriba_del_logo). Las dos son unitarias. El logo se proyecta en VERTICAL (la
+vertical del modelo, +Z en el impreso), no según n: así lo muestra el trimline y así lo marca el láser de fibra. Las adicionales no llevan
 marcas: son copias de un movimiento que ya las tiene. El nombre no es de curva para la celda KUKA
 (kuka-celda, movimientoDeArchivo): no lo confunde con la curva de ningún movimiento.
 """

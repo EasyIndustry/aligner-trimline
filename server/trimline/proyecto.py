@@ -114,15 +114,15 @@ def laser(maxilar: dict, num: str, malla=None) -> list[dict]:
             m["pos"] = p
         for m, n in zip(marcas, malla.normal_en(np.array([m["pos"] for m in marcas]))):
             m["normal"] = n
-            m["arriba"] = arriba_del_logo(n)
+            m["arriba"] = arriba_del_logo(malla.arriba)
     return marcas
 
 
-def arriba_del_logo(normal: np.ndarray) -> np.ndarray:
-    """Hacia dónde mira el «arriba» del logo, sobre la superficie: el frente de la arcada (+X en el STL impreso)
-    proyectado sobre el plano de la marca. Si la superficie mira justo al frente, +Z proyectado. Provisorio: lo que
-    pida la celda (kuka-celda) o Leandro."""
-    n = np.asarray(normal, dtype=np.float64)
+def arriba_del_logo(vertical: np.ndarray) -> np.ndarray:
+    """Hacia dónde mira el «arriba» del logo: el frente de la arcada (+X en el STL impreso) puesto horizontal, en el
+    plano perpendicular a la vertical del modelo (la base hacia los dientes). El logo se proyecta en vertical, como lo
+    marca el láser de fibra con la pieza dientes arriba, y así lo muestra la vista previa (visor.logo)."""
+    n = np.asarray(vertical, dtype=np.float64)
     for eje in (np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])):
         u = eje - n * float(eje @ n)
         if np.linalg.norm(u) > 0.2:
