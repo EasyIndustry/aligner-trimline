@@ -161,23 +161,48 @@ async function soltarArchivos(lista) {
   }
 }
 
-/** Los modelos que no estaban donde decía el proyecto, desde otra carpeta. */
+/**
+ * Los modelos que no estaban donde decía el proyecto, desde otra carpeta: primero se lista qué hay, después se leen
+ * de a uno con la ventana de carga (un STL grande tarda), y al final se dice cuántos se cargaron y cuáles faltan.
+ */
 async function buscarFaltantes() {
+  let abierta = false;
   try {
     const { carpeta } = await api.elegirCarpeta(carpetaDe(rutaTrabajo) ?? carpetaDe(estado.archivos.find((a) => a.ruta)?.ruta), 'Carpeta con los modelos que faltan');
     if (!carpeta) return;
-    avisar('Buscando…');
-    const r = await api.mallasDeCarpeta(carpeta, pendientes.map((p) => p.nombre));
-    if (!r.mallas.length) { avisar(`En ${carpeta} no está ninguno de los que faltan.`, true); return; }
-    for (const m of r.mallas) await agregarMalla(m);
+    mostrarCarga('Buscando los modelos que faltan'); abierta = true;
+    progresoCarga(`Buscando en ${carpeta}…`);
+    const lista = await api.modelosDeCarpeta(carpeta);
+    const hay = new Map((Array.isArray(lista.nombres) ? lista.nombres : (lista.mallas ?? []).map((m) => m.nombre)).map((n) => [n.toLowerCase(), n]));
+    const buscar = pendientes.map((p) => hay.get(p.nombre.toLowerCase())).filter(Boolean);
+    if (!buscar.length) {
+      cerrarCarga(); abierta = false;
+      avisar(`En ${carpeta} no está ninguno de los ${pendientes.length} modelos que faltan.`, true);
+      return;
+    }
+    const errores = [];
+    let cargados = 0;
+    for (const [i, nombre] of buscar.entries()) {
+      progresoCarga(`Leyendo ${i + 1} de ${buscar.length}: ${nombre}`, i, buscar.length);
+      const r = await api.mallasDeCarpeta(carpeta, [nombre]);
+      errores.push(...(r.errores ?? []));
+      for (const m of r.mallas) { await agregarMalla(m); cargados++; }
+    }
+    progresoCarga(`Listo: ${cargados} de ${buscar.length}`, buscar.length, buscar.length);
+    cerrarCarga(); abierta = false;
     finCarga();
-  } catch (e) { avisar(e.message, true); }
+    const siguen = pendientes.map((p) => p.nombre);
+    const resto = siguen.length ? ` Siguen faltando ${siguen.length}: ${siguen.slice(0, 5).join(', ')}${siguen.length > 5 ? '…' : ''}.` : ' Ya están todos los modelos.';
+    avisar(`Se cargaron ${cargados} de ${buscar.length} modelos desde ${carpeta}.${resto}${errores.length ? ` Con error: ${errores.join('; ')}` : ''}`,
+      siguen.length > 0 || errores.length > 0);
+  } catch (e) { if (abierta) cerrarCarga(); avisar(e.message, true); }
 }
 
 async function agregarMalla(r) {
   if (!visor.tiene(r.id)) visor.registrar(r.id, await api.bajarMalla(r.id));
   if (estado.archivos.some((a) => a.malla === r.id && a.nombre === r.nombre)) return;
-  const previo = pendientes.find((p) => p.malla === r.id && p.nombre === r.nombre) ?? pendientes.find((p) => p.nombre === r.nombre);
+  const previo = pendientes.find((p) => p.malla === r.id && p.nombre === r.nombre) ?? pendientes.find((p) => p.nombre === r.nombre)
+    ?? pendientes.find((p) => p.nombre.toLowerCase() === r.nombre.toLowerCase());   // Windows no distingue mayúsculas
   if (previo) pendientes = pendientes.filter((p) => p !== previo);
   estado.archivos.push({
     malla: r.id, nombre: r.nombre, arriba: r.arriba, ruta: r.ruta ?? previo?.ruta,
