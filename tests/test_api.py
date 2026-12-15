@@ -430,3 +430,25 @@ def test_normal_de_la_marca_hacia_afuera_aunque_la_malla_venga_al_reves(domo_stl
     derecha = m.normal_en(m.mas_cercano(p))[0]
     m.f = m.f[:, ::-1].copy(); m._arbol = None                          # el mismo domo con las caras al revés
     assert np.allclose(m.normal_en(m.mas_cercano(p))[0], derecha) and derecha @ (p[0] / 20) > 0.99
+
+
+def test_exportar_las_curvas_automaticas(domo_stl, tmp_path):
+    """Las curvas de Auto (la línea de contacto que ya calculó, cerrada) se exportan igual que las de los puntos."""
+    m = cliente.post("/api/mallas", params={"nombre": "XX014-L01-A.stl"}, content=domo_stl).json()
+    desde_impresos(m, tmp_path)
+    a = np.linspace(0, 2 * np.pi, 250, endpoint=False)
+    lazo = lambda r: np.c_[r * np.cos(a), r * np.sin(a), np.full_like(a, np.sqrt(400 - r * r) + 0.3)].ravel().round(4).tolist()   # un poco arriba
+    maxilar = {"movimientos": [{"num": "01", "malla": m["id"]}, {"num": "02", "malla": m["id"]}], "controladores": [],
+               "automatica": {"01": lazo(15), "02": lazo(14)}}
+    pedido = {"id": "XX014", "origen": "automatica", "n": 200, "maxilares": {"inf": maxilar}, "carpeta": str(tmp_path), "aun_asi": True}
+    r = cliente.post("/api/exportar", json=pedido)
+    assert r.status_code == 200, r.text
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["XX014.curva", "XX014.pts"]   # sin puntos, sin PC
+    lineas = (tmp_path / "XX014.pts").read_bytes().decode().removesuffix("\r\n").split("\r\n")
+    assert lineas[0] == "inf 01" and lineas[201] == "inf 02" and len(lineas) == 2 * 201
+    p = np.array([list(map(float, l.split())) for l in lineas[1:201]])
+    assert abs(np.linalg.norm(p, axis=1) - 20).max() < 0.3                    # apoyada sobre el modelo (el domo)
+    # sin la curva de un movimiento no exporta y dice cuál; con las de los puntos, este maxilar no tiene curva
+    r = cliente.post("/api/exportar", json={**pedido, "maxilares": {"inf": {**maxilar, "automatica": {"01": lazo(15)}}}, "mover": True})
+    assert r.status_code == 422 and "falta la curva automática de 02" in r.json()["detail"]
+    assert cliente.post("/api/exportar", json={**pedido, "origen": "puntos", "mover": True}).status_code == 422

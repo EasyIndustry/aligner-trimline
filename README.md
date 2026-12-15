@@ -53,7 +53,11 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
    alto; texto y alto se cambian ahí y quedan en el navegador): el texto en un plano horizontal
    sobre la marca, proyectado hacia abajo siguiendo la vertical del modelo, como lo graba el láser
    de fibra con la pieza dientes arriba. El "arriba" del logo mira al frente de la arcada (+X).
-6. **Exportar.** `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
+6. **Exportar.** "Curvas" elige cuáles: las de los puntos (a mano) o las automáticas (las de la
+   pestaña Auto, con sus parámetros; las que falten se generan antes, como "Generar todas", y si
+   alguna no sale no exporta y dice cuál). Arranca en automáticas si el proyecto no tiene puntos, y
+   queda guardado en el proyecto. Las automáticas no tienen puntos de control: no va el `PC.pts`.
+   `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
    Las marcas láser salen aparte, en `<ID> LASER.pts`: un bloque por maxilar y movimiento

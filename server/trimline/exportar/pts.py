@@ -8,7 +8,7 @@ Copia el de los casos que ya se cortan (`BN595.pts`, `BN595 PC.pts` y los datos 
 - Cada curva arranca adelante, en x = 0 del lado vestibular, y sigue hacia +x (eso lo hace el
   servidor antes de llegar acá).
 - `<ID> PC.pts`: los puntos de control del primer y del último movimiento y de los que tienen
-  keyframe. En cada bloque: el extremo de -x, los vestibulares, el extremo de +x y los
+  keyframe (las curvas automáticas no tienen: entonces no va). En cada bloque: el extremo de -x, los vestibulares, el extremo de +x y los
   linguales, los dos lados de -x a +x.
 - `<ID>.curva`: JSON {"referencia", "id", "nombre", "etapa"} en Latin-1, sacado del nombre de los STL
   (`BN595 Apellido Nombre 2.0 BIS Sup 00 CNC3.stl` → CNC3, BN595, "Apellido Nombre 2.0", BIS).
@@ -82,7 +82,7 @@ def _control(trabajo: dict, o: dict) -> dict:
             if (m["tiene_clave"] or i in (0, len(movs) - 1)) and m["controladores"]:
                 bloques.append(_bloque(f"{maxilar} {m['num']}", [c["pos"] for c in _orden_maquina(m["controladores"])],
                                        o["decimales"], o["salto"]))
-    return {"nombre": f"{trabajo['id']}{o['sufijo_pc']}.pts", "texto": "".join(bloques)}
+    return {"nombre": f"{trabajo['id']}{o['sufijo_pc']}.pts", "texto": "".join(bloques)} if bloques else None
 
 
 def _adicionales(trabajo: dict, o: dict, encabezado: bool) -> list[dict]:
@@ -114,8 +114,8 @@ def un_archivo(trabajo: dict, o: dict) -> list[dict]:
         _bloque(f"{maxilar} {m['num']}", m["curva"], o["decimales"], o["salto"])
         for maxilar, movs in _maxilares(trabajo) for m in movs if len(m["curva"])
     )
-    return [{"nombre": f"{trabajo['id']}.pts", "texto": texto}, _control(trabajo, o), _datos(trabajo), *_adicionales(trabajo, o, True),
-            *_laser(trabajo, o)]
+    return [f for f in [{"nombre": f"{trabajo['id']}.pts", "texto": texto}, _control(trabajo, o), _datos(trabajo)] if f] + [
+            *_adicionales(trabajo, o, True), *_laser(trabajo, o)]
 
 
 @exportador("pts-por-curva", "PTS (un archivo por maxilar y movimiento)", OPCIONES)
@@ -125,4 +125,4 @@ def por_curva(trabajo: dict, o: dict) -> list[dict]:
          "texto": _bloque(None, m["curva"], o["decimales"], o["salto"])}
         for maxilar, movs in _maxilares(trabajo) for m in movs if len(m["curva"])
     ]
-    return archivos + [_control(trabajo, o), _datos(trabajo)] + _adicionales(trabajo, o, False) + _laser(trabajo, o)
+    return archivos + [f for f in (_control(trabajo, o), _datos(trabajo)) if f] + _adicionales(trabajo, o, False) + _laser(trabajo, o)

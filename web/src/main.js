@@ -1381,15 +1381,45 @@ async function elegirCarpeta() {
 }
 $('elegir-carpeta').addEventListener('click', elegirCarpeta);
 
+/** De dónde salen las curvas que se exportan: 'puntos' (a mano) o 'automatica' (las de la pestaña Auto). */
+const campoOrigen = /** @type {HTMLSelectElement} */ ($('origen'));
+/** Al crear o abrir: la guardada; si no hay, las automáticas cuando ningún maxilar tiene puntos. */
+function ponerOrigen(guardado) {
+  const conPuntos = Object.values(estado.maxilares).some((m) => m.controladores.length);
+  campoOrigen.value = guardado === 'puntos' || guardado === 'automatica' ? guardado : conPuntos ? 'puntos' : 'automatica';
+}
+
+/**
+ * Las curvas automáticas de todos los movimientos, con los parámetros de Auto: { maxilar: { num: [x, y, z, …] } }.
+ * Las que todavía no se calcularon se generan antes (Generar todas, con su avance). Si alguna no sale, error.
+ */
+async function curvasAutomaticas(maxs) {
+  const falta = () => maxs.flatMap((mx) => movimientos(mx).filter((m) => !auto.hechas.has(claveAuto(m.malla, auto.params))).map((m) => `${mx} ${m.num}`));
+  if (falta().length && auto.lote) throw new Error('En Auto se están generando las curvas: esperá que termine y exportá de nuevo.');
+  if (falta().length) {
+    avisar(`Generando ${falta().length} curvas automáticas antes de exportar (pestaña Auto)…`);
+    await generarTodas();
+  }
+  const no = falta();
+  if (no.length) throw new Error(`No salió la curva automática de ${no.length}: ${no.slice(0, 8).join(', ')}${no.length > 8 ? '…' : ''}. Mirá en Auto por qué (o exportá las de los puntos).`);
+  return Object.fromEntries(maxs.map((mx) => [mx, Object.fromEntries(movimientos(mx).map((m) => [m.num, auto.hechas.get(claveAuto(m.malla, auto.params)).contacto]))]));
+}
+
 $('exportar').addEventListener('click', async () => {
   const carpeta = campoCarpeta.value.trim() || await elegirCarpeta();
   if (!carpeta) return;
+  const origen = campoOrigen.value;
+  const maxs = Object.keys(MAXILARES).filter((m) => movimientos(m).length && (origen === 'automatica' || estado.maxilares[m].controladores.length));
   const pedido = {
-    id: idCaso(), formato: /** @type {HTMLSelectElement} */ ($('formato')).value,
+    id: idCaso(), formato: /** @type {HTMLSelectElement} */ ($('formato')).value, origen,
     n: Number(/** @type {HTMLInputElement} */ ($('puntos')).value) || 300, carpeta,
-    maxilares: Object.fromEntries(Object.keys(MAXILARES).filter((m) => movimientos(m).length && estado.maxilares[m].controladores.length).map((m) => [m, paraServidor(m)])),
+    maxilares: Object.fromEntries(maxs.map((m) => [m, paraServidor(m)])),
   };
   try {
+    if (origen === 'automatica') {
+      const autos = await curvasAutomaticas(maxs);
+      for (const m of maxs) pedido.maxilares[m] = { ...pedido.maxilares[m], automatica: autos[m] };
+    }
     avisar('Exportando…');
     let r;
     try { r = await api.exportar(pedido); } catch (e) {
@@ -1651,6 +1681,7 @@ async function crearProyecto() {
     estado.archivos.push({ malla: p.id, nombre: p.nombre, arriba: p.arriba, ruta: p.ruta, maxilar: p.maxilar, mov: p.mov, usar: true });
   }
   carpetaDelProyecto(null);                                 // exportar en <caso>\Curvas
+  ponerOrigen(null);
   cerrarCarga();
   finCarga();
   irAPaso('puntos');
@@ -1671,7 +1702,7 @@ function datosTrabajo() {
     archivos: [...estado.archivos, ...pendientes].map(({ malla, nombre, maxilar, mov, usar, ruta }) => ({ malla, nombre, maxilar, mov, usar, ruta })),
     maxilares: estado.maxilares,
     vista: { maxilar: estado.maxilar, num: estado.num, modo: estado.modo },
-    exportar: { formato: /** @type {HTMLSelectElement} */ ($('formato')).value, n: Number(/** @type {HTMLInputElement} */ ($('puntos')).value) || 300, carpeta: campoCarpeta.value.trim(), propia: carpetaPropia },
+    exportar: { formato: /** @type {HTMLSelectElement} */ ($('formato')).value, n: Number(/** @type {HTMLInputElement} */ ($('puntos')).value) || 300, carpeta: campoCarpeta.value.trim(), propia: carpetaPropia, origen: campoOrigen.value },
   };
 }
 
@@ -1763,6 +1794,7 @@ async function aplicarTrabajo({ trabajo: t, mallas, faltan }, nombre) {
   /** @type {HTMLInputElement} */ ($('caso')).value = t.id ?? '';
   if (t.exportar?.n) /** @type {HTMLInputElement} */ ($('puntos')).value = String(t.exportar.n);
   carpetaDelProyecto(t.exportar);
+  ponerOrigen(t.exportar?.origen);
   if (t.exportar?.formato && [...$('formato').querySelectorAll('option')].some((o) => o.value === t.exportar.formato)) {
     /** @type {HTMLSelectElement} */ ($('formato')).value = t.exportar.formato;
   }

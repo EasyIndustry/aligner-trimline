@@ -330,11 +330,13 @@ def exportar_trabajo(cuerpo: dict) -> dict:
     if not n and not paso:
         n = 300
     trabajo = {"id": str(cuerpo.get("id") or "caso").strip() or "caso", "maxilares": {}}
+    # de dónde salen las curvas: de los puntos (a mano) o las automáticas que ya calculó la pestaña Auto
+    automaticas = (cuerpo.get("origen") or "puntos") == "automatica"
     revisar: list[dict] = []
     try:
         for clave in ORDEN_MAXILARES:
             maxilar = (cuerpo.get("maxilares") or {}).get(clave)
-            if not maxilar or not maxilar.get("movimientos") or not maxilar.get("controladores"):
+            if not maxilar or not maxilar.get("movimientos") or not (automaticas or maxilar.get("controladores")):
                 continue
             con_clave = set(proyecto.con_keyframe(maxilar))
             if "datos" not in trabajo:
@@ -354,7 +356,26 @@ def exportar_trabajo(cuerpo: dict) -> dict:
                     "controladores": [orden[i["id"]] for i in t["info"] if i["clase"] == "cresta"],
                     "tiene_clave": m["num"] in con_clave,
                 }
-            trabajo["maxilares"][clave] = [resuelta(maxilar, m) for m in maxilar["movimientos"]]
+            def automatica(m: dict) -> dict:
+                # la línea de contacto que dibujó Auto (cerrada, sobre la encía), apoyada en el modelo y remuestreada
+                q = np.asarray((maxilar.get("automatica") or {}).get(m["num"]) or [], dtype=np.float64).reshape(-1, 3)
+                malla = mallas.obtener(m["malla"], m.get("ruta"))
+                pts = malla.mas_cercano(curva.remuestrear(q, True, n=int(n) if n else None, paso=float(paso) if paso else None))
+                revisar.append({"maxilar": clave, "num": m["num"], "curva": pts, "ruta": malla.ruta})
+                return {"num": m["num"], "cerrada": True, "curva": pts, "modelo": malla.nombre, "controladores": [], "tiene_clave": False}
+            if automaticas:
+                faltan = [m["num"] for m in maxilar["movimientos"] if len((maxilar.get("automatica") or {}).get(m["num"]) or []) < 30]
+                if faltan:
+                    raise ValueError(f"{clave}: falta la curva automática de {', '.join(faltan)} (generalas en Auto)")
+                trabajo["maxilares"][clave] = [automatica(m) for m in maxilar["movimientos"]]
+            else:
+                trabajo["maxilares"][clave] = [resuelta(maxilar, m) for m in maxilar["movimientos"]]
+                # las curvas adicionales: cada una sobre la malla de su origen, y van aparte
+                for num, ad in sorted((maxilar.get("adicionales") or {}).items()):
+                    if not ad.get("controladores"):
+                        continue
+                    mx = proyecto.adicional(maxilar, num)
+                    trabajo.setdefault("adicionales", []).append({**resuelta(mx, mx["movimientos"][0]), "maxilar": clave, "origen": ad.get("origen")})
             # las marcas láser: las dos en cada movimiento, o ninguna (una sola no sirve para marcar)
             puestas = {str(m.get("id")) for m in maxilar.get("laser") or [] if m.get("claves")} & set(proyecto.MARCAS_LASER)
             if len(puestas) == 1:
@@ -365,12 +386,6 @@ def exportar_trabajo(cuerpo: dict) -> dict:
                     {"maxilar": clave, "num": m["num"],
                      "puntos": [np.concatenate([x["pos"], x["normal"], x["arriba"]]) for x in proyecto.laser(maxilar, m["num"])]}
                     for m in maxilar["movimientos"])
-            # las curvas adicionales: cada una sobre la malla de su origen, y van aparte
-            for num, ad in sorted((maxilar.get("adicionales") or {}).items()):
-                if not ad.get("controladores"):
-                    continue
-                mx = proyecto.adicional(maxilar, num)
-                trabajo.setdefault("adicionales", []).append({**resuelta(mx, mx["movimientos"][0]), "maxilar": clave, "origen": ad.get("origen")})
         if not trabajo["maxilares"]:
             raise ValueError("no hay ninguna curva para exportar")
         archivos = exportar(cuerpo.get("formato") or "pts", trabajo, cuerpo.get("opciones"))
