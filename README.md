@@ -46,8 +46,9 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
 6. **Exportar.** `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
-   Los escribe el programa en la carpeta de exportar, que por defecto es `<caso>\Curvas` (si no
-   existe, la crea). Es la estructura de la celda KUKA: `<caso>\Impresos\` tiene los STL impresos,
+   Los escribe el programa en la carpeta de exportar, que por defecto es `<caso>\Curvas`. Al crear
+   o abrir un proyecto, si reconoce el caso (por los modelos o por dónde está el `.trimline`), la
+   crea si no existe; si no, la crea al exportar. Es la estructura de la celda KUKA: `<caso>\Impresos\` tiene los STL impresos,
    tal cual salen de LargeMeshFab (base en z 0, frente en +X), y `<caso>\Curvas\` las curvas
    dibujadas sobre ellos, con el mismo nombre. El caso es la carpeta de más arriba que empieza con
    el ID (`XX000 Apellido Nombre`); si no hay ninguna, la que contiene `Impresos`, y si no, la de los

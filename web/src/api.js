@@ -47,6 +47,7 @@ export const exportadores = () => fetch('/api/exportadores').then(json);
 export const exportar = (cuerpo) => enviar('/api/exportar', cuerpo);
 /** El diálogo de carpetas del sistema: { carpeta } o { carpeta: null } si se canceló. */
 export const elegirCarpeta = (inicial, titulo) => enviar('/api/carpeta/elegir', { inicial, titulo });
+export const crearCarpeta = (carpeta) => enviar('/api/carpeta/crear', { carpeta });
 export const latido = () => enviar('/api/latido').catch(() => {});
 export const cerrar = () => enviar('/api/cerrar');
 export const actualizacion = (buscar = false) => fetch(`/api/actualizacion?buscar=${buscar}`).then(json);

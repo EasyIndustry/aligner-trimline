@@ -1226,17 +1226,35 @@ function ponerCarpeta(carpeta, propia = true) {
 const IMPRESOS = 'Impresos', CURVAS = 'Curvas';
 /** La carpeta de los modelos: la del primer modelo que se sabe de dónde vino. */
 const carpetaDeModelos = () => carpetaDe(estado.archivos.find((a) => a.ruta)?.ruta);
-/** La carpeta del caso: la de más arriba que se llama como el ID (`XX000 Apellido Nombre`), si no la que tiene los
- * modelos en Impresos, si no la de los modelos. */
-function carpetaDelCaso(modelos = carpetaDeModelos()) {
-  if (!modelos) return null;
-  const sep = modelos.includes('\\') ? '\\' : '/';
-  const partes = modelos.split(/[\\/]/);
+/** La carpeta del caso si se reconoce la estructura: la de más arriba que se llama como el ID
+ * (`XX000 Apellido Nombre`), si no la que tiene los modelos en Impresos. null si no se reconoce. */
+function casoReconocido(carpeta) {
+  if (!carpeta) return null;
+  const sep = carpeta.includes('\\') ? '\\' : '/';
+  const partes = carpeta.split(/[\\/]/);
   const id = idCaso().toUpperCase();
   const delId = (p) => id !== 'CASO' && p.toUpperCase().startsWith(id) && !/[A-Za-z0-9]/.test(p.charAt(id.length));
   let hasta = partes.findIndex((p, i) => i > 0 && delId(p)) + 1;
-  if (!hasta) hasta = partes.at(-1)?.toLowerCase() === IMPRESOS.toLowerCase() ? partes.length - 1 : partes.length;
-  return partes.slice(0, hasta).join(sep);
+  if (!hasta && partes.at(-1)?.toLowerCase() === IMPRESOS.toLowerCase()) hasta = partes.length - 1;
+  return hasta ? partes.slice(0, hasta).join(sep) : null;
+}
+/** La carpeta del caso: la reconocida, si no la de los modelos. */
+const carpetaDelCaso = (modelos = carpetaDeModelos()) => (modelos ? casoReconocido(modelos) ?? modelos : null);
+/**
+ * Al crear o abrir un proyecto: si se exporta en la carpeta por defecto y se reconoce el caso (por los modelos o,
+ * si no se sabe de dónde vinieron, por dónde está el .trimline), deja <caso>\\Curvas puesta y creada. Devuelve un
+ * texto para sumar al aviso.
+ */
+async function prepararCurvas(otraCarpeta = null) {
+  if (carpetaPropia) return '';
+  const caso = casoReconocido(carpetaDeModelos()) ?? casoReconocido(otraCarpeta);
+  if (!caso) return '';
+  const destino = enCarpeta(caso, CURVAS);
+  if (campoCarpeta.value.trim() !== destino) ponerCarpeta(destino, false);
+  try {
+    const r = await api.crearCarpeta(destino);
+    return r.creada ? ` Se creó la carpeta «${CURVAS}» del caso: ${destino}.` : '';
+  } catch (e) { return ` No se pudo crear la carpeta ${destino}: ${e.message}.`; }
 }
 /** Donde se exporta por defecto: <caso>\Curvas. */
 const carpetaDeCurvas = () => carpetaDelCaso() && enCarpeta(carpetaDelCaso(), CURVAS);
@@ -1541,7 +1559,8 @@ async function crearProyecto() {
   finCarga();
   irAPaso('puntos');
   await respaldar();
-  const creado = rutaRespaldo ? `Proyecto creado. Respaldo en ${rutaRespaldo}; Guardar (abajo) para elegir nombre y lugar.` : 'Proyecto creado.';
+  const creado = (rutaRespaldo ? `Proyecto creado. Respaldo en ${rutaRespaldo}; Guardar (abajo) para elegir nombre y lugar.` : 'Proyecto creado.')
+    + await prepararCurvas();
   // si los modelos no son los impresos, el aviso queda (en rojo, más tiempo) junto con el de proyecto creado
   avisar(avisoImpresos() ? `${avisoImpresos()} ${creado}` : creado, Boolean(avisoImpresos()));
 }
@@ -1661,10 +1680,12 @@ async function aplicarTrabajo({ trabajo: t, mallas, faltan }, nombre) {
     if (t.vista.maxilar !== estado.maxilar) elegirMaxilar(t.vista.maxilar, true);
     irA(numsLinea(t.vista.maxilar).some((m) => m.num === t.vista.num) ? t.vista.num : base(t.vista.maxilar));
   }
+  // la carpeta Curvas del caso; si los modelos no dicen de dónde vinieron, se mira dónde está el .trimline
+  const nota = await prepararCurvas(/[\\/]/.test(nombre) ? carpetaDe(nombre) : null);
   if (pendientes.length) {
     const donde = [...new Set(pendientes.map((p) => p.ruta?.replace(/[\\/][^\\/]*$/, '')).filter(Boolean))];
-    avisar(`Trabajo abierto, pero faltan ${pendientes.length} modelos${donde.length ? ` (no están en ${donde.join(', ')})` : ''}: buscalos en Modelos → «Buscar en otra carpeta…».`, true);
-  } else avisar(`Trabajo abierto: ${nombre}`);
+    avisar(`Trabajo abierto, pero faltan ${pendientes.length} modelos${donde.length ? ` (no están en ${donde.join(', ')})` : ''}: buscalos en Modelos → «Buscar en otra carpeta…».${nota}`, true);
+  } else avisar(`Trabajo abierto: ${nombre}.${nota}`);
 }
 
 /** Abre un .trimline del disco; sin `ruta`, con el diálogo del sistema. */

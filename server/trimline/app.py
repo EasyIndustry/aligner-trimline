@@ -511,6 +511,25 @@ def elegir_carpeta(cuerpo: dict) -> dict:
         raise HTTPException(status_code=422, detail=str(e)) from None
 
 
+@app.post("/api/carpeta/crear")
+def crear_carpeta(cuerpo: dict) -> dict:
+    """Crea la carpeta si no existe y sí existe la de arriba: un solo nivel (<caso>\\Curvas), para no inventar
+    rutas. {carpeta, creada}."""
+    texto = str(cuerpo.get("carpeta") or "").strip()
+    if not texto:
+        raise HTTPException(status_code=422, detail="falta la carpeta")
+    carpeta = Path(texto).expanduser()
+    if carpeta.is_dir():
+        return {"carpeta": str(carpeta), "creada": False}
+    if not carpeta.parent.is_dir():
+        raise HTTPException(status_code=422, detail=f"no existe la carpeta {carpeta.parent}")
+    try:
+        carpeta.mkdir()
+    except OSError as e:
+        raise HTTPException(status_code=422, detail=f"no se pudo crear {carpeta}: {e.strerror or e}") from None
+    return {"carpeta": str(carpeta), "creada": True}
+
+
 @app.post("/api/latido")
 def latido() -> dict:
     estado["ultimo_latido"] = time.monotonic()

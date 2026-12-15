@@ -366,3 +366,15 @@ def test_exportar_avisa_y_crea_la_carpeta_de_curvas(domo_stl, tmp_path):
     r = cliente.post("/api/exportar", json=pedido)
     assert r.status_code == 409 and "Impresos" in r.json()["detail"] and "curvas de antes" in r.json()["detail"]
     assert cliente.post("/api/exportar", json={**pedido, "aun_asi": True, "mover": True}).status_code == 200
+
+
+def test_crear_la_carpeta_de_curvas(tmp_path):
+    """Al abrir o crear un proyecto se crea <caso>/Curvas: un solo nivel, nunca rutas inventadas."""
+    caso = tmp_path / "XX007 Caso Prueba"
+    caso.mkdir()
+    r = cliente.post("/api/carpeta/crear", json={"carpeta": str(caso / "Curvas")}).json()
+    assert r["creada"] is True and (caso / "Curvas").is_dir()
+    assert cliente.post("/api/carpeta/crear", json={"carpeta": str(caso / "Curvas")}).json()["creada"] is False
+    assert cliente.post("/api/carpeta/crear", json={"carpeta": str(tmp_path / "no" / "Curvas")}).status_code == 422
+    assert not (tmp_path / "no").exists()
+    assert cliente.post("/api/carpeta/crear", json={"carpeta": " "}).status_code == 422
