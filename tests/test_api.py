@@ -378,3 +378,39 @@ def test_crear_la_carpeta_de_curvas(tmp_path):
     assert cliente.post("/api/carpeta/crear", json={"carpeta": str(tmp_path / "no" / "Curvas")}).status_code == 422
     assert not (tmp_path / "no").exists()
     assert cliente.post("/api/carpeta/crear", json={"carpeta": " "}).status_code == 422
+
+
+def test_marcas_laser_se_exportan_aparte(domo_stl, tmp_path):
+    """Punto 1 y 2 del láser: keyframes como los puntos de la curva, apoyados en cada modelo, y un archivo aparte."""
+    m = cliente.post("/api/mallas", params={"nombre": "XX010-U01-A.stl"}, content=domo_stl).json()
+    desde_impresos(m, tmp_path)
+    sobre = lambda x, y: [x, y, float(np.sqrt(400 - x * x - y * y))]          # sobre el domo (radio 20)
+    a, b, otro = sobre(6, 4), sobre(-6, 4), sobre(10, -2)
+    movs = [{"num": n, "malla": m["id"]} for n in ("01", "02", "03")]
+    laser = [{"id": "1", "claves": {"01": a, "03": otro}}, {"id": "2", "claves": {"01": b}}]
+    maxilar = {"movimientos": movs, "controladores": anillo(num="01"), "laser": laser}
+    # el visor las recibe en cada movimiento: en el 02, la 1 a mitad de camino entre sus dos keyframes
+    r = cliente.post("/api/resolver", json={"maxilar": maxilar}).json()["movimientos"]
+    cerca = lambda p, q: np.linalg.norm(np.subtract(p, q)) < 0.3
+    assert [(x["id"], x["clave"]) for x in r["01"]["laser"]] == [("1", True), ("2", True)]
+    assert [(x["id"], x["clave"]) for x in r["02"]["laser"]] == [("1", False), ("2", False)]
+    assert cerca(r["01"]["laser"][0]["pos"], a) and cerca(r["03"]["laser"][0]["pos"], otro) and cerca(r["03"]["laser"][1]["pos"], b)
+    medio = r["02"]["laser"][0]["pos"]
+    assert abs(np.linalg.norm(medio) - 20) < 0.3 and cerca(medio[:2], np.add(a, otro)[:2] / 2)
+    # se exportan en <ID> LASER.pts: un bloque por movimiento con las dos marcas, en el formato pts
+    pedido = {"id": "XX010", "maxilares": {"sup": maxilar}, "carpeta": str(tmp_path)}
+    assert cliente.post("/api/exportar", json=pedido).status_code == 200
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == ["XX010 LASER.pts", "XX010 PC.pts", "XX010.curva", "XX010.pts"]
+    texto = (tmp_path / "XX010 LASER.pts").read_bytes().decode()
+    assert texto.endswith("\r\n")
+    lineas = texto.removesuffix("\r\n").split("\r\n")
+    assert lineas[::3] == ["sup 01", "sup 02", "sup 03"] and len(lineas) == 3 * 3
+    puntos = [list(map(float, l.split())) for l in lineas if not l.startswith("sup")]
+    assert cerca(puntos[0], a) and cerca(puntos[1], b) and cerca(puntos[4], otro) and cerca(puntos[5], b)
+    # en el formato de un archivo por curva, también; y una exportación nueva mueve la anterior a revision anterior
+    r = cliente.post("/api/exportar", json={**pedido, "formato": "pts-por-curva", "mover": True})
+    assert r.status_code == 200, r.text
+    assert "XX010 LASER.pts" in r.json()["anteriores"]["archivos"] and (tmp_path / "XX010 LASER.pts").exists()
+    # una sola marca no sirve para marcar: no exporta y dice cuál falta
+    r = cliente.post("/api/exportar", json={**pedido, "maxilares": {"sup": {**maxilar, "laser": laser[:1]}}, "mover": True})
+    assert r.status_code == 422 and "falta la marca láser 2" in r.json()["detail"]

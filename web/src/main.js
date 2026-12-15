@@ -7,7 +7,9 @@ import { crearHud } from './hud.js';
 
 const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const MAXILARES = { sup: 'Superior', inf: 'Inferior' };
-const MODOS = { v: 'vestibular', l: 'lingual', e: 'extremo' };
+const MODOS = { v: 'vestibular', l: 'lingual', e: 'extremo', 1: 'marca láser 1', 2: 'marca láser 2' };
+/** Los modos que ponen una marca láser (no un punto de la curva). */
+const esLaser = (modo) => modo === '1' || modo === '2';
 const DESLIZADORES = [
   { id: 'offset', titulo: 'Offset', min: -5, max: 5, paso: 0.05, unidad: 'mm' },
   { id: 'amplitud', titulo: 'Festoneado', min: -3, max: 6, paso: 0.05, unidad: 'mm' },
@@ -16,7 +18,7 @@ const DESLIZADORES = [
 ];
 
 // inversas: lo que se corrió a mano cada punto intermedio, { 'c1|c2': [dx, dy, dz] }
-const nuevoMaxilar = () => ({ offset: 0, amplitud: 0, ancho: 0.4, controladores: [], inversas: {} });
+const nuevoMaxilar = () => ({ offset: 0, amplitud: 0, ancho: 0.4, controladores: [], inversas: {}, laser: [] });
 const estado = {
   /** @type {{ malla: string, nombre: string, maxilar: string | null, mov: string, usar: boolean, arriba: number[] }[]} */
   archivos: [],
@@ -24,7 +26,7 @@ const estado = {
   maxilar: /** @type {'sup' | 'inf' | null} */ (null),
   num: /** @type {string | null} */ (null),
   /** El modo de marcar puntos; null: apagado, los clics no agregan nada. */
-  modo: /** @type {'v' | 'l' | 'e' | null} */ ('v'),
+  modo: /** @type {'v' | 'l' | 'e' | '1' | '2' | null} */ ('v'),
   /** El punto elegido: un controlador, o `i:<clave>` si es un punto intermedio. */
   seleccion: /** @type {string | null} */ (null),
   /** Los controladores elegidos (shift + clic suma): a ellos van las casillas de offset y festoneado. */
@@ -471,6 +473,7 @@ function mostrar() {
   visor.mostrar(mov?.malla ?? null);
   visor.dibujar(mov ? curvas[estado.maxilar][estado.num] ?? null : null, estado.seleccion, estado.elegidos);
   visor.referencia(mov ? referencias[`${estado.maxilar}|${estado.num}`] ?? null : null);
+  visor.laser(mov && !esAdicional(estado.num) ? curvas[estado.maxilar][estado.num]?.laser ?? null : null);
   auto.malla = mov?.malla ?? null;
   // con la espera corta: recorrer la línea de tiempo no pide un modelo por cada movimiento que cruza
   if (auto.porDefecto.tool_radius !== undefined) actualizarAuto(auto.malla);
@@ -665,6 +668,13 @@ visor.lienzo.addEventListener('pointerdown', (ev) => {
   if (hud.bajar(x, y)) return;
   const max = actual();
   if (!max || !estado.num) return;
+  // con una marca láser elegida, el clic la pone ahí aunque haya un punto de la curva cerca (los molares están
+  // cerca de la encía): para mover los puntos, se apaga el modo
+  if (esLaser(estado.modo) && !ev.shiftKey) {
+    const golpe = visor.picar(x, y);
+    if (golpe) ponerLaser(estado.modo, golpe.pos);
+    return;
+  }
   // primero las manijas del punto elegido: agarrarlas ajusta ese festón a mano
   const manija = estado.seleccion ? visor.manijaEn(x, y) : null;
   if (manija) {
@@ -980,10 +990,54 @@ window.addEventListener('keydown', (ev) => {
   else if (ev.key === '1') elegirModo('v');
   else if (ev.key === '2') elegirModo('l');
   else if (ev.key === '3') elegirModo('e');
+  else if (ev.key === '4') elegirModo('1');
+  else if (ev.key === '5') elegirModo('2');
   else if (ev.key === 'Escape') { if (!menuMov.hidden) cerrarMenuMov(); else { estado.modo = null; pintarPanel(); } }
   else return;
   ev.preventDefault();
 });
+
+// ---------- marcas láser: punto 1 y 2, aparte de la curva ----------
+// Tienen keyframes como los puntos de la curva: se ponen en un movimiento y en los demás quedan donde estaban
+// (o a mitad de camino entre dos keyframes), apoyadas sobre cada modelo. Un clic en otro movimiento las corre
+// solo desde ahí. Se exportan en <ID> LASER.pts.
+/** Pone (o corre) la marca láser `id` en el movimiento que se mira. */
+function ponerLaser(id, pos) {
+  if (esAdicional(estado.num)) { avisar('Las marcas láser van en los movimientos, no en las curvas adicionales.', true); return; }
+  const max = estado.maxilares[estado.maxilar];
+  recordar();
+  const lista = max.laser ?? (max.laser = []);
+  const marca = lista.find((m) => m.id === id);
+  if (marca) marca.claves = { ...marca.claves, [estado.num]: pos };
+  else lista.push({ id, claves: { [estado.num]: pos } });
+  pintarPanel();
+  resolverTodo();
+}
+
+function borrarLaser() {
+  const max = estado.maxilar ? estado.maxilares[estado.maxilar] : null;
+  if (!max?.laser?.length) return;
+  recordar();
+  max.laser = [];
+  if (esLaser(estado.modo)) estado.modo = null;
+  pintarPanel();
+  resolverTodo();
+  avisar('Marcas láser borradas en todos los movimientos (Ctrl+Z para volver).');
+}
+
+function pintarLaser() {
+  const max = estado.maxilar ? estado.maxilares[estado.maxilar] : null;
+  const lista = max?.laser ?? [];
+  /** @type {HTMLButtonElement} */ ($('borrar-laser')).disabled = !lista.length;
+  if (!max) { $('cuenta-laser').textContent = ''; return; }
+  const estadoDe = (id) => {
+    const claves = Object.keys(lista.find((m) => m.id === id)?.claves ?? {}).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return claves.length ? `puesto (keyframe en ${claves.join(', ')})` : 'falta';
+  };
+  const puestas = lista.filter((m) => Object.keys(m.claves ?? {}).length).length;
+  $('cuenta-laser').textContent = `Punto 1: ${estadoDe('1')} · punto 2: ${estadoDe('2')}.`
+    + (puestas === 2 ? ` Se exportan aparte, en ${idCaso()} LASER.pts.` : puestas === 1 ? ' Para exportar hacen falta las dos.' : ' Opcional: sobre los molares, para el marcado láser.');
+}
 
 /** Los modos son interruptores: elegir el que ya está prendido lo apaga. */
 function elegirModo(modo) { estado.modo = estado.modo === modo ? null : modo; pintarPanel(); }
@@ -1050,7 +1104,8 @@ function pintarPanel() {
     return b;
   }));
 
-  for (const b of document.querySelectorAll('#modos button')) b.classList.toggle('activo', /** @type {HTMLElement} */ (b).dataset.modo === estado.modo);
+  for (const b of document.querySelectorAll('#modos button, #modos-laser button[data-modo]')) b.classList.toggle('activo', /** @type {HTMLElement} */ (b).dataset.modo === estado.modo);
+  pintarLaser();
   const max = actual();
   const cuenta = (t) => max?.controladores.filter((c) => c.tipo === t).length ?? 0;
   $('cuenta').textContent = max
@@ -1122,7 +1177,8 @@ $('tabla').addEventListener('change', (ev) => {
   alCambiarArchivos();
 });
 
-for (const b of document.querySelectorAll('#modos button')) b.addEventListener('click', () => elegirModo(/** @type {HTMLElement} */ (b).dataset.modo));
+for (const b of document.querySelectorAll('#modos button, #modos-laser button[data-modo]')) b.addEventListener('click', () => elegirModo(/** @type {HTMLElement} */ (b).dataset.modo));
+$('borrar-laser').addEventListener('click', borrarLaser);
 $('borrar-punto').addEventListener('click', borrarPunto);
 $('borrar-clave').addEventListener('click', quitarClave);
 $('restablecer').addEventListener('click', restablecerFeston);

@@ -11,7 +11,7 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
-export const COLORES = { v: 0x1f6fd0, l: 0xd9741a, e: 0x1e9a4a, inversa: 0x666666, seleccion: 0xffd400, curva: 0xff3b4e, manija: 0x7df9ff, referencia: 0x2fe39a, automatica: 0xa45cff };
+export const COLORES = { v: 0x1f6fd0, l: 0xd9741a, e: 0x1e9a4a, inversa: 0x666666, seleccion: 0xffd400, curva: 0xff3b4e, manija: 0x7df9ff, referencia: 0x2fe39a, automatica: 0xa45cff, laser: 0xff2fd0 };
 const RADIO_PX = 6;
 
 /** El matcap del modelo: un yeso gris claro, con el brillo arriba a la izquierda y bordes más oscuros. */
@@ -268,7 +268,7 @@ export async function crearVisor(contenedor) {
   const mundo = new THREE.Vector3();
   let resaltado = /** @type {string | null} */ (null);
   motor.onFrame(() => {
-    for (const m of [...puntos.children, ...previa.children, ...auto.children]) {
+    for (const m of [...puntos.children, ...previa.children, ...auto.children, ...marcasLaser.children]) {
       if (!m.userData.radio) continue;                        // las líneas del margen no se escalan
       m.getWorldPosition(mundo);
       const grande = m.userData.id && m.userData.id === resaltado ? 1.45 : 1;
@@ -464,6 +464,50 @@ export async function crearVisor(contenedor) {
     }
   }
 
+  // ---------- marcas láser (punto 1 y 2): se ven a través del modelo, con su número ----------
+  const marcasLaser = new THREE.Group();
+  raiz.add(marcasLaser);
+  const matLaser = new THREE.MeshBasicMaterial({ color: COLORES.laser, depthTest: false });
+  const matLaserClave = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false });
+  /** @type {Record<string, THREE.SpriteMaterial>} */
+  const rotulos = {};
+  function rotulo(texto) {
+    if (!rotulos[texto]) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+      g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 8; g.strokeStyle = '#000'; g.strokeText(texto, 32, 34);
+      g.fillStyle = '#ff7be8'; g.fillText(texto, 32, 34);
+      rotulos[texto] = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false });
+    }
+    return rotulos[texto];
+  }
+  /** Dibuja las marcas láser ([{ id: '1' | '2', pos, clave }]) o las saca (null). Con keyframe acá, un anillo blanco. */
+  function laser(lista) {
+    for (const o of [...marcasLaser.children]) marcasLaser.remove(o);
+    for (const m of lista ?? []) {
+      if (m.clave) {
+        const borde = new THREE.Mesh(esfera, matLaserClave);
+        borde.position.set(m.pos[0], m.pos[1], m.pos[2]);
+        borde.userData = { radio: RADIO_PX * 1.35, noEdge: true, noAO: true };
+        borde.renderOrder = 11;
+        marcasLaser.add(borde);
+      }
+      const e = new THREE.Mesh(esfera, matLaser);
+      e.position.set(m.pos[0], m.pos[1], m.pos[2]);
+      e.userData = { radio: RADIO_PX * 1.1, noEdge: true, noAO: true };
+      e.renderOrder = 12;
+      marcasLaser.add(e);
+      const r = new THREE.Sprite(rotulo(m.id));
+      r.position.set(m.pos[0], m.pos[1], m.pos[2]);
+      r.center.set(-0.15, -0.15);                              // arriba a la derecha del punto
+      r.userData = { radio: RADIO_PX * 4.5, noEdge: true, noAO: true };
+      r.renderOrder = 13;
+      marcasLaser.add(r);
+    }
+  }
+
   /** La opacidad del modelo (1 = sólido). Transparente, la curva y los puntos de atrás se ven. */
   function opacidad(v) {
     const transparente = v < 0.999;
@@ -481,5 +525,5 @@ export async function crearVisor(contenedor) {
     return motor.view.project([p.x, p.y, p.z]);
   }
 
-  return { segmentacion, propuesta, referencia, automatica, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
+  return { segmentacion, propuesta, referencia, automatica, laser, opacidad, aPantalla, resaltar, posicion, controladoresEn, manijaEn, enPlano, moverManija, motor, lienzo, registrar, olvidar, tiene: (id) => geometrias.has(id), orientar, mostrar, encuadrar, dibujar, moverPunto, picar, controladorEn };
 }

@@ -135,6 +135,7 @@ def _json_curva(r: dict) -> dict:
         } for t in r["tramos"]],
         "controladores": [{"id": c["id"], "tipo": c["tipo"], "clave": c["clave"],
                            "pos": np.round(c["pos"], 4).tolist()} for c in r["controladores"]],
+        "laser": [{"id": m["id"], "clave": m["clave"], "pos": np.round(m["pos"], 4).tolist()} for m in r.get("laser", [])],
     }
 
 
@@ -354,6 +355,15 @@ def exportar_trabajo(cuerpo: dict) -> dict:
                     "tiene_clave": m["num"] in con_clave,
                 }
             trabajo["maxilares"][clave] = [resuelta(maxilar, m) for m in maxilar["movimientos"]]
+            # las marcas láser: las dos en cada movimiento, o ninguna (una sola no sirve para marcar)
+            puestas = {str(m.get("id")) for m in maxilar.get("laser") or [] if m.get("claves")} & set(proyecto.MARCAS_LASER)
+            if len(puestas) == 1:
+                falta = (set(proyecto.MARCAS_LASER) - puestas).pop()
+                raise ValueError(f"{clave}: falta la marca láser {falta} (hay solo la {puestas.pop()}): poné las dos o borrala")
+            if puestas:
+                trabajo.setdefault("laser", []).extend(
+                    {"maxilar": clave, "num": m["num"], "puntos": [x["pos"] for x in proyecto.laser(maxilar, m["num"])]}
+                    for m in maxilar["movimientos"])
             # las curvas adicionales: cada una sobre la malla de su origen, y van aparte
             for num, ad in sorted((maxilar.get("adicionales") or {}).items()):
                 if not ad.get("controladores"):

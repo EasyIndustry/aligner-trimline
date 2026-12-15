@@ -18,6 +18,12 @@ pts-por-curva es lo mismo con una curva por archivo, con el nombre del modelo de
 
 Las curvas adicionales (`X18`: una copia del 18 ajustada aparte) van SOLO en su propio archivo,
 `<ID> <maxilar> X18.pts`: con su encabezado en el formato pts, sin él en pts-por-curva.
+
+`<ID> LASER.pts` (en los dos formatos, solo si se pusieron): las marcas láser, aparte de las curvas.
+Un bloque por maxilar y movimiento (`inf 00`) con dos líneas `x y z`: la marca 1 y la marca 2, sobre
+el modelo de ese movimiento y en sus mismas coordenadas (las de la curva). Las adicionales no llevan
+marcas: son copias de un movimiento que ya las tiene. El nombre no es de curva para la celda KUKA
+(kuka-celda, movimientoDeArchivo): no lo confunde con la curva de ningún movimiento.
 """
 from __future__ import annotations
 
@@ -33,6 +39,7 @@ OPCIONES = {
     "decimales": 6,
     "salto": "\r\n",        # como los archivos que ya consume el generador del KUKA
     "sufijo_pc": " PC",
+    "sufijo_laser": " LASER",
 }
 
 
@@ -80,6 +87,12 @@ def _adicionales(trabajo: dict, o: dict, encabezado: bool) -> list[dict]:
             for a in trabajo.get("adicionales", []) if len(a["curva"])]
 
 
+def _laser(trabajo: dict, o: dict) -> list[dict]:
+    bloques = [_bloque(f"{m['maxilar']} {m['num']}", m["puntos"], o["decimales"], o["salto"])
+               for maxilar in ORDEN_MAXILARES for m in trabajo.get("laser", []) if m["maxilar"] == maxilar and len(m["puntos"]) == 2]
+    return [{"nombre": f"{trabajo['id']}{o['sufijo_laser']}.pts", "texto": "".join(bloques)}] if bloques else []
+
+
 def _datos(trabajo: dict) -> dict:
     d = trabajo.get("datos") or {}
     nombre = " ".join(x for x in (d.get("paciente"), d.get("etapa")) if x)
@@ -94,7 +107,8 @@ def un_archivo(trabajo: dict, o: dict) -> list[dict]:
         _bloque(f"{maxilar} {m['num']}", m["curva"], o["decimales"], o["salto"])
         for maxilar, movs in _maxilares(trabajo) for m in movs if len(m["curva"])
     )
-    return [{"nombre": f"{trabajo['id']}.pts", "texto": texto}, _control(trabajo, o), _datos(trabajo), *_adicionales(trabajo, o, True)]
+    return [{"nombre": f"{trabajo['id']}.pts", "texto": texto}, _control(trabajo, o), _datos(trabajo), *_adicionales(trabajo, o, True),
+            *_laser(trabajo, o)]
 
 
 @exportador("pts-por-curva", "PTS (un archivo por maxilar y movimiento)", OPCIONES)
@@ -104,4 +118,4 @@ def por_curva(trabajo: dict, o: dict) -> list[dict]:
          "texto": _bloque(None, m["curva"], o["decimales"], o["salto"])}
         for maxilar, movs in _maxilares(trabajo) for m in movs if len(m["curva"])
     ]
-    return archivos + [_control(trabajo, o), _datos(trabajo)] + _adicionales(trabajo, o, False)
+    return archivos + [_control(trabajo, o), _datos(trabajo)] + _adicionales(trabajo, o, False) + _laser(trabajo, o)

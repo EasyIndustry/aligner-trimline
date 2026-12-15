@@ -43,9 +43,19 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
    **Curva adicional:** en el ⋯ de un movimiento, "Crear curva adicional (X18)". Es una curva de
    más sobre ese mismo modelo (por maxilar): arranca igual al 18 y se ajusta por separado
    (puntos, offset, festoneado), sin tocar el 18. Va al final de la línea de tiempo, en verde.
+   **Marcas láser** (opcional): en Puntos, "Punto 1" y "Punto 2" (teclas 4 y 5) y un clic sobre el
+   modelo, por lo general en la cara de arriba de cada primer molar. No son parte de la curva: se
+   ven en magenta con su número. Igual que los puntos, en los demás movimientos quedan donde
+   estaban, apoyadas en cada modelo; un clic en otro movimiento deja un keyframe ahí (anillo
+   blanco). Con el modo prendido el clic pone la marca aunque haya un punto de la curva cerca.
+   "Borrar marcas" saca las dos en todos los movimientos (Ctrl+Z vuelve).
 6. **Exportar.** `<ID>.pts` con todas las curvas, `<ID> PC.pts` con los puntos de control y
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
+   Las marcas láser salen aparte, en `<ID> LASER.pts`: un bloque por maxilar y movimiento
+   (`inf 01`) con dos líneas `x y z`, la marca 1 y la 2, en las mismas coordenadas que la curva.
+   Hacen falta las dos (con una sola no exporta y avisa). La celda KUKA no lo toma como curva de
+   ningún movimiento (como el `PC.pts`) y hoy no lo lee: el formato queda listo para el marcado.
    Los escribe el programa en la carpeta de exportar, que por defecto es `<caso>\Curvas`. Al crear
    o abrir un proyecto, si reconoce el caso (por los modelos o por dónde está el `.trimline`), la
    crea si no existe; si no, la crea al exportar. Es la estructura de la celda KUKA: `<caso>\Impresos\` tiene los STL impresos,

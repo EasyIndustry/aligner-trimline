@@ -17,7 +17,13 @@ Un maxilar es:
                                                               # llevan offset o festoneado (corte seco)
       "adicionales": {"X18": {"origen": "18", "offset": ..., "amplitud": ..., "ancho": ...,
                               "controladores": [...], "inversas": {...}}},  # opcional, ver abajo
+      "laser": [{"id": "1", "claves": {"00": [x, y, z]}}, {"id": "2", ...}],  # opcional: las marcas
+                                                              # láser (punto 1 y 2), ver abajo
     }
+
+Las MARCAS LÁSER son dos puntos sueltos (1 y 2, por lo general uno sobre cada primer molar) que no
+forman parte de la curva: tienen keyframes como los controladores y en cada movimiento se apoyan
+sobre su malla. Se exportan aparte, en `<ID> LASER.pts`.
 
 Una curva ADICIONAL es una curva de más, sobre la malla de un movimiento (`origen`), que se
 ajusta por su cuenta: tiene sus propios controladores (con keyframe en su número, `X18`) y sus
@@ -81,8 +87,32 @@ def resolver(maxilar: dict, num: str, n: int | None = 500, paso: float | None = 
                         ancho=float(maxilar.get("ancho", curva.ANCHO)), inversas=None if sin_feston else maxilar.get("inversas"),
                         lingual=maxilar.get("lingual"))
     res["controladores"] = ctrl
+    res["laser"] = laser(maxilar, num, malla)
     res["num"] = num
     return res
+
+
+MARCAS_LASER = ("1", "2")
+
+
+def laser(maxilar: dict, num: str, malla=None) -> list[dict]:
+    """Las marcas láser en el movimiento `num`, en orden (1, 2): interpoladas entre sus keyframes y apoyadas
+    sobre la malla de ese movimiento. [{id, pos, clave}]; las que no están puestas no aparecen."""
+    nums = [m["num"] for m in maxilar["movimientos"]]
+    marcas = []
+    for m in sorted(maxilar.get("laser") or [], key=lambda m: str(m.get("id"))):
+        if str(m.get("id")) not in MARCAS_LASER:
+            continue
+        p = posicion(m, nums, num)
+        if p is not None:
+            marcas.append({"id": str(m["id"]), "pos": p, "clave": num in (m.get("claves") or {})})
+    if marcas:
+        if malla is None:
+            mov = next(m for m in maxilar["movimientos"] if m["num"] == num)
+            malla = mallas.obtener(mov["malla"], mov.get("ruta"))
+        for m, p in zip(marcas, malla.mas_cercano(np.array([m["pos"] for m in marcas]))):
+            m["pos"] = p
+    return marcas
 
 
 def adicional(maxilar: dict, num: str) -> dict:
