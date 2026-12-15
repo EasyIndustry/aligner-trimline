@@ -20,8 +20,11 @@ Las curvas adicionales (`X18`: una copia del 18 ajustada aparte) van SOLO en su 
 `<ID> <maxilar> X18.pts`: con su encabezado en el formato pts, sin él en pts-por-curva.
 
 `<ID> LASER.pts` (en los dos formatos, solo si se pusieron): las marcas láser, aparte de las curvas.
-Un bloque por maxilar y movimiento (`inf 00`) con dos líneas `x y z`: la marca 1 y la marca 2, sobre
-el modelo de ese movimiento y en sus mismas coordenadas (las de la curva). Las adicionales no llevan
+Un bloque por maxilar y movimiento (`inf 00`) con dos líneas, la marca 1 y la marca 2, de 9 números
+`x y z nx ny nz ux uy uz` (acordado con kuka-celda, que las graba con el láser de fibra): el punto sobre el
+modelo de ese movimiento, en sus mismas coordenadas (las de la curva); la normal de la superficie hacia afuera
+(promedio de 1,5 mm alrededor); y el «arriba» del logo sobre la superficie (por ahora, el frente de la arcada,
++X, proyectado: ver proyecto.arriba_del_logo). Las dos son unitarias. Las adicionales no llevan
 marcas: son copias de un movimiento que ya las tiene. El nombre no es de curva para la celda KUKA
 (kuka-celda, movimientoDeArchivo): no lo confunde con la curva de ningún movimiento.
 """
@@ -88,7 +91,10 @@ def _adicionales(trabajo: dict, o: dict, encabezado: bool) -> list[dict]:
 
 
 def _laser(trabajo: dict, o: dict) -> list[dict]:
-    bloques = [_bloque(f"{m['maxilar']} {m['num']}", m["puntos"], o["decimales"], o["salto"])
+    def bloque(encabezado, puntos):
+        lineas = [encabezado] + [" ".join(_num(x, o["decimales"]) for x in p) for p in np.asarray(puntos, dtype=np.float64)]
+        return o["salto"].join(lineas) + o["salto"]
+    bloques = [bloque(f"{m['maxilar']} {m['num']}", m["puntos"])
                for maxilar in ORDEN_MAXILARES for m in trabajo.get("laser", []) if m["maxilar"] == maxilar and len(m["puntos"]) == 2]
     return [{"nombre": f"{trabajo['id']}{o['sufijo_laser']}.pts", "texto": "".join(bloques)}] if bloques else []
 

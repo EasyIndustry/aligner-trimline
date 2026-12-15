@@ -53,9 +53,11 @@ instala con `AlignerTrimlineSetup-<versión>.exe`, que sale de cada release.
    `<ID>.curva` con los datos del caso (un JSON), igual que los que ya consume el generador del KUKA.
    Cada curva adicional sale sola, en `<ID> <maxilar> X18.pts` (no entra en los otros dos).
    Las marcas láser salen aparte, en `<ID> LASER.pts`: un bloque por maxilar y movimiento
-   (`inf 01`) con dos líneas `x y z`, la marca 1 y la 2, en las mismas coordenadas que la curva.
-   Hacen falta las dos (con una sola no exporta y avisa). La celda KUKA no lo toma como curva de
-   ningún movimiento (como el `PC.pts`) y hoy no lo lee: el formato queda listo para el marcado.
+   (`inf 01`) con dos líneas, la marca 1 y la 2, de 9 números `x y z nx ny nz ux uy uz`: el punto
+   (en las mismas coordenadas que la curva), la normal de la superficie hacia afuera y el «arriba»
+   del logo (por ahora, el frente de la arcada). Es el formato acordado con la celda KUKA para
+   grabar con el láser de fibra. Hacen falta las dos (con una sola no exporta y avisa). La celda
+   no lo toma como curva de ningún movimiento (como el `PC.pts`).
    Los escribe el programa en la carpeta de exportar, que por defecto es `<caso>\Curvas`. Al crear
    o abrir un proyecto, si reconoce el caso (por los modelos o por dónde está el `.trimline`), la
    crea si no existe; si no, la crea al exportar. Es la estructura de la celda KUKA: `<caso>\Impresos\` tiene los STL impresos,

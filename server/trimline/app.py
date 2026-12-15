@@ -362,7 +362,8 @@ def exportar_trabajo(cuerpo: dict) -> dict:
                 raise ValueError(f"{clave}: falta la marca láser {falta} (hay solo la {puestas.pop()}): poné las dos o borrala")
             if puestas:
                 trabajo.setdefault("laser", []).extend(
-                    {"maxilar": clave, "num": m["num"], "puntos": [x["pos"] for x in proyecto.laser(maxilar, m["num"])]}
+                    {"maxilar": clave, "num": m["num"],
+                     "puntos": [np.concatenate([x["pos"], x["normal"], x["arriba"]]) for x in proyecto.laser(maxilar, m["num"])]}
                     for m in maxilar["movimientos"])
             # las curvas adicionales: cada una sobre la malla de su origen, y van aparte
             for num, ad in sorted((maxilar.get("adicionales") or {}).items()):

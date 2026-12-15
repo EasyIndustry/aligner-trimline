@@ -112,7 +112,22 @@ def laser(maxilar: dict, num: str, malla=None) -> list[dict]:
             malla = mallas.obtener(mov["malla"], mov.get("ruta"))
         for m, p in zip(marcas, malla.mas_cercano(np.array([m["pos"] for m in marcas]))):
             m["pos"] = p
+        for m, n in zip(marcas, malla.normal_en(np.array([m["pos"] for m in marcas]))):
+            m["normal"] = n
+            m["arriba"] = arriba_del_logo(n)
     return marcas
+
+
+def arriba_del_logo(normal: np.ndarray) -> np.ndarray:
+    """Hacia dónde mira el «arriba» del logo, sobre la superficie: el frente de la arcada (+X en el STL impreso)
+    proyectado sobre el plano de la marca. Si la superficie mira justo al frente, +Z proyectado. Provisorio: lo que
+    pida la celda (kuka-celda) o Leandro."""
+    n = np.asarray(normal, dtype=np.float64)
+    for eje in (np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])):
+        u = eje - n * float(eje @ n)
+        if np.linalg.norm(u) > 0.2:
+            return u / np.linalg.norm(u)
+    return np.array([0.0, 1.0, 0.0])
 
 
 def adicional(maxilar: dict, num: str) -> dict:

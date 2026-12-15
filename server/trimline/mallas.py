@@ -45,6 +45,24 @@ class Malla:
             "max": [float(x) for x in self.v.max(0)],
         }
 
+    def normal_en(self, puntos: np.ndarray, radio: float = 1.5) -> np.ndarray:
+        """La normal de la superficie hacia afuera en cada punto (unitaria): el promedio, pesado por área, de las
+        caras con el baricentro a menos de `radio` mm (la zona que toca una marca, no un triángulo suelto). Hacia
+        afuera según el orden de los vértices; si la malla entera está al revés (volumen negativo), se da vuelta."""
+        p = np.atleast_2d(np.asarray(puntos, dtype=np.float64))
+        if self._arbol is None:
+            self.mas_cercano(p[:1])
+        tri = self._tri
+        cruz = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])          # largo = 2 × área
+        signo = 1.0 if np.einsum("ij,ij->", tri[:, 0], cruz) >= 0 else -1.0    # 6 × volumen con signo
+        out = np.zeros_like(p)
+        for i, q in enumerate(p):
+            cerca = self._arbol.query_ball_point(q, radio) or [int(self._arbol.query(q)[1])]
+            n = cruz[cerca].sum(axis=0) * signo
+            largo = np.linalg.norm(n)
+            out[i] = n / largo if largo > 0 else self.arriba
+        return out
+
     def mas_cercano(self, puntos: np.ndarray, k: int = 16) -> np.ndarray:
         """El punto de la superficie más cercano a cada punto dado.
 
